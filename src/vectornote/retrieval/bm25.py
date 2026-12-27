@@ -78,7 +78,7 @@ class Bm25Index:
         self, query: str, k: int, sources: Sequence[str] | None = None
     ) -> list[tuple[Chunk, float]]:
         """Top `k` chunks containing at least one query term, best first."""
-        allowed = set(sources) if sources else None
+        allowed = set(sources) if sources is not None else None
         scores: dict[int, float] = defaultdict(float)
         for term in set(tokenize(query)):
             for doc in self._postings.get(term, ()):

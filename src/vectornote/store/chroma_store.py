@@ -123,9 +123,12 @@ class ChromaStore:
         top_k: int,
         sources: Sequence[str] | None = None,
     ) -> list[SearchResult]:
-        """Return the `top_k` closest chunks, best first. `sources` limits the search."""
+        """Return the `top_k` closest chunks, best first. `sources` limits the search.
+
+        An empty `sources` list means "no file", so it finds nothing.
+        """
         total = self.count()
-        if total == 0 or top_k <= 0:
+        if total == 0 or top_k <= 0 or (sources is not None and not sources):
             return []
         where: Any = {"source": {"$in": list(sources)}} if sources else None
         query_vectors: Any = [list(embedding)]

@@ -79,6 +79,15 @@ AskEvent = TokenEvent | QueryEvent | DoneEvent
 
 
 @dataclass(frozen=True)
+class DocumentStatus:
+    """A file in the data directory, an indexed source, or (normally) both."""
+
+    name: str
+    size_bytes: int | None  # None: indexed, but the file is not in the data directory
+    chunks: int  # 0: not indexed
+
+
+@dataclass(frozen=True)
 class IngestResult:
     """Outcome of ingesting one file."""
 
@@ -93,6 +102,13 @@ def safe_filename(name: str) -> str:
     base = Path(name.replace("\\", "/")).name
     base = _UNSAFE.sub("_", base).strip(" .")
     return _shorten(base) or "upload"
+
+
+def _is_relative_document_name(name: str) -> bool:
+    """True for `notes.md` or `course/notes.md`; False for anything hidden or outside."""
+    if not name or "\\" in name or "\x00" in name:
+        return False
+    return all(part and not part.startswith(".") for part in name.split("/"))
 
 
 def _shorten(name: str) -> str:
@@ -165,17 +181,23 @@ class RagService:
     # ---- ingestion -------------------------------------------------------
 
     def ingest_path(
-        self, path: Path, source: str | None = None, force: bool = False
+        self,
+        path: Path,
+        source: str | None = None,
+        force: bool = False,
+        require_text: bool = False,
     ) -> IngestResult:
         """Ingest one file: load, clean, chunk, embed and store it.
 
-        Unchanged files (same content hash) are skipped unless `force` is set.
+        Unchanged files (same content and chunk settings) are skipped unless `force` is set.
+        With `require_text`, a file without any text raises `DocumentLoadError` and leaves
+        the index alone; otherwise its old chunks are removed and the result is `empty`.
         An edited file replaces its old chunks, but only after the new ones were
         embedded successfully, so a failure never wipes the existing index.
         """
         name = source or path.name
         with self._lock:
-            file_hash = hash_file(path)
+            file_hash = self._fingerprint(path)
             if not force and self.store.get_file_hash(name) == file_hash:
                 return IngestResult(name, "unchanged")
 
@@ -183,6 +205,10 @@ class RagService:
             chunks = chunk_document(
                 doc, self.settings.chunk_size, self.settings.chunk_overlap
             )
+            if not chunks and require_text:
+                raise DocumentLoadError(
+                    f"{name} contains no readable text. If it is a scan, run OCR on it first."
+                )
             texts = [chunk.text for chunk in chunks]
             vectors: list[list[float]] = []
             for start in range(0, len(texts), ENCODE_BATCH):
@@ -193,6 +219,10 @@ class RagService:
                 return IngestResult(name, "empty")
             self.store.add(chunks, vectors, file_hash=file_hash)
             return IngestResult(name, "updated" if removed else "added", len(chunks))
+
+    def _fingerprint(self, path: Path) -> str:
+        """Identifies the content and how it is chunked, so a change to either re-indexes."""
+        return f"{hash_file(path)}:{self.settings.chunk_size}:{self.settings.chunk_overlap}"
 
     def ingest_directory(
         self, directory: Path, force: bool = False, prune: bool = False
@@ -239,7 +269,7 @@ class RagService:
             handle.write(content)
         temp = Path(handle.name)
         try:
-            result = self.ingest_path(temp, source=name)
+            result = self.ingest_path(temp, source=name, require_text=True)
             temp.replace(data_dir / name)
             return result
         finally:
@@ -250,18 +280,34 @@ class RagService:
 
         Returns how many chunks were removed. Raises `FileNotFoundError` when the name is
         neither a file in the data directory nor an indexed source, and `ValueError` when it
-        is not a plain file name (so it can never point outside the data directory).
+        is not a relative path to a visible file inside the data directory.
         """
-        if name != safe_filename(name) or name.startswith("."):
+        if not _is_relative_document_name(name):
             raise ValueError(f"Invalid file name '{name}'")
-        path = self.settings.data_dir / name
-        had_file = path.is_file()
-        removed = self.store.delete_by_source(name)
-        if not had_file and removed == 0:
-            raise FileNotFoundError(name)
-        if had_file:
-            path.unlink()
+        data_dir = self.settings.data_dir
+        path = data_dir / name
+        # A linked folder could still lead outside, whatever the name looks like.
+        if not path.parent.resolve().is_relative_to(data_dir.resolve()):
+            raise ValueError(f"Invalid file name '{name}'")
+        with self._lock:
+            had_file = path.is_file()
+            removed = self.store.delete_by_source(name)
+            if not had_file and removed == 0:
+                raise FileNotFoundError(name)
+            if had_file:
+                path.unlink()
         return removed
+
+    def documents(self) -> list[DocumentStatus]:
+        """Every supported file in the data directory and every indexed source, by name."""
+        indexed = self.indexed_sources()
+        data_dir = self.settings.data_dir
+        files = list_supported_files(data_dir) if data_dir.is_dir() else []
+        sizes = {source: path.stat().st_size for path, source in files}
+        return [
+            DocumentStatus(name, sizes.get(name), indexed.get(name, 0))
+            for name in sorted(sizes.keys() | indexed.keys())
+        ]
 
     # ---- retrieval -------------------------------------------------------
 

@@ -246,7 +246,19 @@ def test_delete_document_also_cleans_an_index_entry_without_a_file(
         service.delete_document("notes.txt")
 
 
-@pytest.mark.parametrize("name", ["../secret.txt", "a/b.txt", ".upload-x.pdf", ""])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "../secret.txt",
+        "a/../../b.txt",
+        "/etc/passwd",
+        "a//b.txt",
+        "a/.b.txt",
+        "a\\b.txt",
+        ".upload-x.pdf",
+        "",
+    ],
+)
 def test_delete_document_rejects_unsafe_names(service: RagService, name: str) -> None:
     with pytest.raises(ValueError):
         service.delete_document(name)

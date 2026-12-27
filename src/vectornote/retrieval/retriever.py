@@ -72,8 +72,9 @@ class Retriever:
     ) -> list[SearchResult]:
         """Return up to `k` chunks, best first.
 
-        `sources` limits the search to those files. `min_score` is a minimum *cosine
-        similarity* (so it needs the `vector` or `hybrid` mode) and drops weak matches.
+        `sources` limits the search to those files (an empty list finds nothing).
+        `min_score` is a minimum *cosine similarity* (so it needs the `vector` or `hybrid`
+        mode) and drops weak matches.
         """
         text = query.strip()
         if not text:

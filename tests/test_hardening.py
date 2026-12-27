@@ -239,7 +239,11 @@ def test_a_failed_upload_does_not_replace_the_existing_file(
 ) -> None:
     assert upload(client, "notes.pdf", b"").status_code == 422
     assert upload(client, "notes.txt", b"A mutex gives mutual exclusion.").status_code == 200
-    assert upload(client, "notes.txt", b"").json()["status"] == "empty"
+    refused = upload(client, "notes.txt", b"")
+    assert refused.status_code == 422
+    assert "no readable text" in refused.json()["detail"]
+    assert (data_dir / "notes.txt").read_bytes() == b"A mutex gives mutual exclusion."
+    assert client.get("/documents").json()[0]["chunks"] == 1
     assert leftovers(data_dir) == []
 
 

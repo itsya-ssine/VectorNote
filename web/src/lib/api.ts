@@ -1,6 +1,6 @@
 import { DEMO_DOCUMENTS, demoResult, sleep } from "./demo";
 import { parseSse } from "./sse";
-import type { AskResult, ChatTurn, DocumentInfo, IngestResult } from "./types";
+import type { AskResult, ChatTurn, DocumentInfo, IndexedFile, IngestResult } from "./types";
 
 export const DEMO_MODE = import.meta.env.VITE_DEMO_MODE === "true";
 export const API_URL: string = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
@@ -134,6 +134,19 @@ export async function listDocuments(): Promise<DocumentInfo[]> {
   return (await res.json()) as DocumentInfo[];
 }
 
+/** Index the files that were copied into the data folder by hand. */
+export async function indexDocuments(): Promise<IndexedFile[]> {
+  if (DEMO_MODE) return [];
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}/documents/index`, { method: "POST" });
+  } catch {
+    throw new Error("Could not reach the backend.");
+  }
+  if (!res.ok) throw await failure(res);
+  return (await res.json()) as IndexedFile[];
+}
+
 /**
  * Upload one file and index it. `onProgress` reports the upload (bytes sent, bytes total);
  * once it reaches 100% the server is still reading and embedding the file, which is the
@@ -179,7 +192,7 @@ async function demoUpload(
   await sleep(500);
   demoDocuments = [
     ...demoDocuments.filter((d) => d.name !== file.name),
-    { name: file.name, size_bytes: file.size },
+    { name: file.name, size_bytes: file.size, chunks: 1 },
   ].sort((a, b) => a.name.localeCompare(b.name));
   return { filename: file.name, status: "added", chunks_added: 1 };
 }

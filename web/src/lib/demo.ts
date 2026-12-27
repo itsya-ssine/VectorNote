@@ -1,9 +1,9 @@
 import type { AskResult, ChatTurn, DocumentInfo, Source } from "./types";
 
 export const DEMO_DOCUMENTS: DocumentInfo[] = [
-  { name: "operating-systems-lecture-05.pdf", size_bytes: 1_204_331 },
-  { name: "networks-summary.md", size_bytes: 18_220 },
-  { name: "databases-exam-notes.pdf", size_bytes: 482_907 },
+  { name: "operating-systems-lecture-05.pdf", size_bytes: 1_204_331, chunks: 96 },
+  { name: "networks-summary.md", size_bytes: 18_220, chunks: 24 },
+  { name: "databases-exam-notes.pdf", size_bytes: 482_907, chunks: 41 },
 ];
 
 const OS = "operating-systems-lecture-05.pdf";
