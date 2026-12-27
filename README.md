@@ -18,7 +18,7 @@ Offline, privacy-first RAG study assistant. Ingest your semester PDFs, slides an
 
 ## Status
 
-Version 1.0. The full question-answering pipeline works from the command line, the API and a web UI: ingest, hybrid search, and cited answers from a local LLM through Ollama. The evaluation harness, a 46-question evaluation set and the benchmarks (retrieval, chunk sizes, answers) are done (see [Evaluation](#evaluation)), and the web UI is feature complete (see [Web UI](#web-ui)). The public demo is live. What is left are the limits listed under [Limitations](#limitations). See the [roadmap](#roadmap).
+Version 1.1. The full question-answering pipeline works from the command line, the API and a web UI: ingest, hybrid search, and cited answers from a local LLM through Ollama. The evaluation harness, a 46-question evaluation set and the benchmarks (retrieval, chunk sizes, answers) are done (see [Evaluation](#evaluation)), and the web UI is feature complete (see [Web UI](#web-ui)). The public demo is live. What is left are the limits listed under [Limitations](#limitations). See the [roadmap](#roadmap).
 
 | Works today |
 |---|
@@ -124,7 +124,7 @@ mkdir -p data && curl -O https://raw.githubusercontent.com/itsya-ssine/VectorNot
 docker compose -f docker-compose.prebuilt.yml up
 ```
 
-`VECTORNOTE_VERSION=1.0.1` pins a release (the default is the latest). The images are built for amd64 (Intel and AMD); on Apple Silicon Docker runs them through emulation, or you can build natively with `docker compose up --build`.
+`VECTORNOTE_VERSION=1.1.0` pins a release (the default is the latest). The images are built for amd64 (Intel and AMD); on Apple Silicon Docker runs them through emulation, or you can build natively with `docker compose up --build`.
 
 - **Your documents:** drop files into `data/` (it is mounted into the container) or upload them in the UI. Files you copied by hand show as "Not indexed" in the UI: press **Index now**, or run `docker compose exec api vectornote ingest`.
 - **Your data stays here:** `data/` is a folder on your machine, the index lives in the `chroma` volume, your saved chats in the `chats` volume, and the models in the `ollama` volume. The image never contains your documents (only `src/` and the lock file are copied into the build), and the embedding model is baked in at build time, so the API container runs with `HF_HUB_OFFLINE=1`.
