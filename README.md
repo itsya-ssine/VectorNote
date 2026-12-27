@@ -121,7 +121,7 @@ mkdir -p data && curl -O https://raw.githubusercontent.com/itsya-ssine/VectorNot
 docker compose -f docker-compose.prebuilt.yml up
 ```
 
-`VECTORNOTE_VERSION=1.0.0` pins a release (the default is the latest). The images are built for amd64 (Intel and AMD); on Apple Silicon Docker runs them through emulation, or you can build natively with `docker compose up --build`.
+`VECTORNOTE_VERSION=1.0.1` pins a release (the default is the latest). The images are built for amd64 (Intel and AMD); on Apple Silicon Docker runs them through emulation, or you can build natively with `docker compose up --build`.
 
 - **Your documents:** drop files into `data/` (it is mounted into the container) or upload them in the UI. Files you copied by hand show as "Not indexed" in the UI: press **Index now**, or run `docker compose exec api vectornote ingest`.
 - **Your data stays here:** `data/` is a folder on your machine, the index lives in the `chroma` volume, and the models in the `ollama` volume. The image never contains your documents (only `src/` and the lock file are copied into the build), and the embedding model is baked in at build time, so the API container runs with `HF_HUB_OFFLINE=1`.
