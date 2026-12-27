@@ -7,12 +7,12 @@ from collections.abc import AsyncIterator
 from functools import partial
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, HTTPException, Path, UploadFile
 from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
 from vectornote import __version__
-from vectornote.api.deps import get_service, get_settings
+from vectornote.api.deps import get_chats, get_service, get_settings
 from vectornote.api.schemas import (
     AskRequest,
     AskResponse,
@@ -21,11 +21,16 @@ from vectornote.api.schemas import (
     HealthResponse,
     IndexedFile,
     IngestResponse,
+    ModelsResponse,
+    SaveChatRequest,
+    SearchHit,
+    SearchRequest,
     SourceRef,
 )
 from vectornote.api.limits import too_large_detail
+from vectornote.chats import ChatStore, ChatSummary, SavedChat
 from vectornote.config import Settings
-from vectornote.generation import OllamaError
+from vectornote.generation import OllamaClient, OllamaError
 from vectornote.ingestion.loaders import DocumentLoadError, UnsupportedFileTypeError
 from vectornote.models import AskResult
 from vectornote.service import AskEvent, QueryEvent, RagService, TokenEvent
@@ -34,6 +39,8 @@ router = APIRouter()
 
 SettingsDep = Annotated[Settings, Depends(get_settings)]
 ServiceDep = Annotated[RagService, Depends(get_service)]
+ChatsDep = Annotated[ChatStore, Depends(get_chats)]
+ChatId = Annotated[str, Path(pattern=r"^[A-Za-z0-9-]{1,64}$")]
 
 
 @router.get("/health", response_model=HealthResponse)
@@ -96,6 +103,61 @@ def ingest(file: UploadFile, service: ServiceDep, settings: SettingsDep) -> Inge
     )
 
 
+@router.get("/models", response_model=ModelsResponse)
+def list_models(settings: SettingsDep) -> ModelsResponse:
+    """The models that can answer, and whether Ollama is reachable at all."""
+    client = OllamaClient(settings.ollama_url, settings.llm_model)
+    try:
+        return ModelsResponse(default=settings.llm_model, installed=client.list_models())
+    except OllamaError as exc:
+        return ModelsResponse(default=settings.llm_model, installed=[], problem=str(exc))
+
+
+@router.post("/search", response_model=list[SearchHit])
+def search(body: SearchRequest, service: ServiceDep) -> list[SearchHit]:
+    """The most relevant passages, best first, without asking the model (fast)."""
+    try:
+        results = service.search(body.query, body.top_k, body.sources, mode=body.mode)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return [
+        SearchHit(
+            number=number,
+            source=r.chunk.source,
+            page=r.chunk.page,
+            text=r.chunk.text,
+            score=r.vector_score if r.vector_score is not None else r.score,
+        )
+        for number, r in enumerate(results, start=1)
+    ]
+
+
+@router.get("/chats", response_model=list[ChatSummary])
+def list_chats(chats: ChatsDep) -> list[ChatSummary]:
+    """Saved conversations without their messages, the most recent first."""
+    return chats.list()
+
+
+@router.get("/chats/{chat_id}", response_model=SavedChat)
+def get_chat(chat_id: ChatId, chats: ChatsDep) -> SavedChat:
+    chat = chats.get(chat_id)
+    if chat is None:
+        raise HTTPException(status_code=404, detail="This conversation no longer exists.")
+    return chat
+
+
+@router.put("/chats/{chat_id}", response_model=ChatSummary)
+def save_chat(chat_id: ChatId, body: SaveChatRequest, chats: ChatsDep) -> ChatSummary:
+    """Create or replace a conversation. The client chooses the ID, so a retry is harmless."""
+    return chats.save(chat_id, body.title, body.messages)
+
+
+@router.delete("/chats/{chat_id}", status_code=204)
+def delete_chat(chat_id: ChatId, chats: ChatsDep) -> None:
+    if not chats.delete(chat_id):
+        raise HTTPException(status_code=404, detail="This conversation no longer exists.")
+
+
 def _response(result: AskResult) -> AskResponse:
     return AskResponse(
         answer=result.answer,
@@ -119,7 +181,9 @@ def _response(result: AskResult) -> AskResponse:
 def ask(body: AskRequest, service: ServiceDep) -> AskResponse:
     """Answer a question from the indexed documents, with numbered source citations."""
     try:
-        result = service.ask(body.question, body.top_k, body.sources, body.mode, body.history)
+        result = service.ask(
+            body.question, body.top_k, body.sources, body.mode, body.history, body.model
+        )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except OllamaError as exc:
@@ -151,7 +215,7 @@ async def ask_stream(body: AskRequest, service: ServiceDep) -> StreamingResponse
     If the client disconnects, the model's stream is closed, which stops the generation.
     """
     events = service.ask_stream(
-        body.question, body.top_k, body.sources, body.mode, body.history
+        body.question, body.top_k, body.sources, body.mode, body.history, body.model
     )
     advance = partial(next, events, None)  # blocking: always run in a worker thread
     try:

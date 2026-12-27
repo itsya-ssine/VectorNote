@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field
 
+from vectornote.chats import MAX_TITLE_CHARS, SavedMessage
 from vectornote.models import ChatTurn
 
 
@@ -18,6 +19,35 @@ class AskRequest(BaseModel):
     sources: list[str] | None = None
     mode: str | None = None
     history: list[ChatTurn] = Field(default_factory=list, max_length=40)
+    model: str | None = Field(default=None, min_length=1, max_length=200)
+
+
+class SearchRequest(BaseModel):
+    query: str = Field(min_length=1, max_length=2000)
+    top_k: int = Field(default=10, ge=1, le=50)
+    sources: list[str] | None = None
+    mode: str | None = None
+
+
+class SearchHit(BaseModel):
+    number: int
+    source: str
+    page: int
+    text: str
+    score: float
+
+
+class ModelsResponse(BaseModel):
+    """`problem` says why nothing can be answered right now (Ollama down); else it is null."""
+
+    default: str
+    installed: list[str]
+    problem: str | None = None
+
+
+class SaveChatRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=MAX_TITLE_CHARS)
+    messages: list[SavedMessage] = Field(min_length=1, max_length=5000)
 
 
 class SourceRef(BaseModel):

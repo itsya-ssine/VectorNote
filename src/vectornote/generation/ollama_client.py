@@ -36,6 +36,27 @@ class ChatModel(Protocol):
     def stream(self, messages: Sequence[Mapping[str, str]]) -> Generator[str, None, None]: ...
 
 
+class SelectableChatModel(ChatModel, Protocol):
+    """A `ChatModel` that can answer a single question with another model."""
+
+    def with_model(self, model: str) -> ChatModel:
+        """The same connection, answering with another model."""
+        ...
+
+
+def _can_chat(entry: Mapping[str, Any]) -> bool:
+    """Leaves out cloud models, which would send the documents away, and embedding models."""
+    if entry.get("remote_host") or entry.get("remote_model"):
+        return False
+    if re.search(r"[:-]cloud$", str(entry.get("name", ""))):
+        return False
+    capabilities = entry.get("capabilities")
+    if capabilities:
+        return "completion" in capabilities
+    family = str((entry.get("details") or {}).get("family", ""))
+    return "bert" not in family
+
+
 class OllamaClient:
     def __init__(
         self,
@@ -52,6 +73,34 @@ class OllamaClient:
         self.temperature = temperature
         self.num_ctx = num_ctx
         self._transport = transport
+
+    def with_model(self, model: str) -> OllamaClient:
+        return OllamaClient(
+            self.base_url,
+            model,
+            timeout=self.timeout,
+            temperature=self.temperature,
+            num_ctx=self.num_ctx,
+            transport=self._transport,
+        )
+
+    def list_models(self, timeout: float = 3.0) -> list[str]:
+        """Names of the installed models that run on this machine and can answer questions."""
+        try:
+            with httpx.Client(timeout=timeout, transport=self._transport) as client:
+                response = client.get(f"{self.base_url}/api/tags")
+        except httpx.TransportError as exc:
+            raise OllamaUnavailableError(
+                f"Cannot reach Ollama at {self.base_url}. "
+                "Is it running? Start it with `ollama serve`."
+            ) from exc
+        if response.is_error:
+            raise OllamaError(f"Ollama returned HTTP {response.status_code}")
+        try:
+            entries = response.json().get("models") or []
+        except ValueError as exc:
+            raise OllamaError("Ollama sent an unreadable list of models") from exc
+        return sorted(str(entry["name"]) for entry in entries if _can_chat(entry))
 
     def _payload(
         self,

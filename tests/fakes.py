@@ -25,10 +25,15 @@ class FakeLLM:
         self.delay = 0.0  # seconds between streamed pieces
         self.pieces_sent = 0
         self.used: list[str] = []
+        self.models: list[str] = []  # models asked for with `with_model`
         # Follow-up rewriting is a separate kind of call, recorded apart from answers.
         self.rewrite_reply = ""
         self.rewrite_calls: list[list[dict[str, str]]] = []
         self.rewrite_max_tokens: list[int | None] = []
+
+    def with_model(self, model: str) -> FakeLLM:
+        self.models.append(model)
+        return self
 
     def complete(
         self, messages: Sequence[Mapping[str, str]], max_tokens: int | None = None

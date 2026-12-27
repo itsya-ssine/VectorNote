@@ -27,7 +27,7 @@ from vectornote.ingestion.loaders import (
     list_supported_files,
     load_document,
 )
-from vectornote.generation import ChatModel, OllamaClient
+from vectornote.generation import ChatModel, OllamaClient, SelectableChatModel
 from vectornote.generation.citations import extract_citations, is_not_found
 from vectornote.generation.rewrite import (
     REWRITE_MAX_TOKENS,
@@ -139,7 +139,7 @@ class RagService:
         settings: Settings,
         embedder: Embedder | None = None,
         store: ChromaStore | None = None,
-        llm: ChatModel | None = None,
+        llm: SelectableChatModel | None = None,
     ) -> None:
         self.settings = settings
         self._embedder = embedder
@@ -161,10 +161,14 @@ class RagService:
         return self._store
 
     @property
-    def llm(self) -> ChatModel:
+    def llm(self) -> SelectableChatModel:
         if self._llm is None:
             self._llm = OllamaClient(self.settings.ollama_url, self.settings.llm_model)
         return self._llm
+
+    def _llm_for(self, model: str | None) -> ChatModel:
+        """The configured model, or another one for a single question."""
+        return self.llm.with_model(model) if model else self.llm
 
     @property
     def retriever(self) -> Retriever:
@@ -348,6 +352,7 @@ class RagService:
         sources: Sequence[str] | None = None,
         mode: str | None = None,
         history: Sequence[ChatTurn] | None = None,
+        model: str | None = None,
     ) -> AskResult:
         """Answer a question from the indexed documents, with numbered citations.
 
@@ -359,12 +364,15 @@ class RagService:
         nothing relevant remains, or the model reports that the passages do not
         contain the answer, the result has `answered=False` and no model call is
         wasted on guessing.
+
+        `model` answers this question with another Ollama model than the configured one.
         """
-        text = self._standalone_question(question, history)
+        llm = self._llm_for(model)
+        text = self._standalone_question(question, history, llm)
         early, context = self._retrieve_for_answer(text, top_k, sources, mode)
         if early is not None:
             return early
-        reply = self.llm.complete(build_messages(text, context))
+        reply = llm.complete(build_messages(text, context))
         return self._finish_answer(reply, context, text)
 
     def ask_stream(
@@ -374,6 +382,7 @@ class RagService:
         sources: Sequence[str] | None = None,
         mode: str | None = None,
         history: Sequence[ChatTurn] | None = None,
+        model: str | None = None,
     ) -> Generator[AskEvent, None, None]:
         """Like `ask`, but yields the answer piece by piece.
 
@@ -383,7 +392,8 @@ class RagService:
         the `DoneEvent`. Closing the generator early stops the model. Errors are raised
         when the first event is requested.
         """
-        text = self._standalone_question(question, history)
+        llm = self._llm_for(model)
+        text = self._standalone_question(question, history, llm)
         if text != question.strip():
             yield QueryEvent(text)
         early, context = self._retrieve_for_answer(text, top_k, sources, mode)
@@ -394,7 +404,7 @@ class RagService:
         parts: list[str] = []
         # `closing` guarantees the model's stream is closed (and generation stopped) as soon
         # as this generator is closed, instead of whenever the garbage collector runs.
-        with closing(self.llm.stream(build_messages(text, context))) as pieces:
+        with closing(llm.stream(build_messages(text, context))) as pieces:
             for piece in pieces:
                 parts.append(piece)
                 visible = gate.feed(piece)
@@ -407,16 +417,18 @@ class RagService:
 
     def standalone_question(self, question: str, history: Sequence[ChatTurn] | None = None) -> str:
         """The question as it will be searched for: a follow-up rewritten using `history`."""
-        return self._standalone_question(question, history)
+        return self._standalone_question(question, history, self.llm)
 
-    def _standalone_question(self, question: str, history: Sequence[ChatTurn] | None) -> str:
+    def _standalone_question(
+        self, question: str, history: Sequence[ChatTurn] | None, llm: ChatModel
+    ) -> str:
         """The question to search for: the follow-up rewritten using the conversation."""
         text = question.strip()
         if not text:
             raise ValueError("question must not be empty")
         if not history or self.index_size() == 0:
             return text  # nothing to resolve, or nothing to search (no model call wasted)
-        reply = self.llm.complete(
+        reply = llm.complete(
             build_rewrite_messages(history, text), max_tokens=REWRITE_MAX_TOKENS
         )
         return clean_rewrite(reply, text)
