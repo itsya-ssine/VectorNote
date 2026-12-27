@@ -1,13 +1,27 @@
-import { useEffect, useRef, useState, type FormEvent, type UIEvent } from "react";
-import { MAX_HISTORY, askStream, isAbort } from "../lib/api";
-import type { ChatMessage, ChatTurn } from "../lib/types";
+import {
+  Suspense,
+  lazy,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+  type FormEvent,
+  type ReactNode,
+  type UIEvent,
+} from "react";
+import { MAX_HISTORY, askStream, isAbort, searchPassages } from "../lib/api";
+import { downloadMarkdown } from "../lib/export";
+import { newId } from "../lib/id";
+import type { ChatMessage, ChatTurn, Mode } from "../lib/types";
 import { answerForClipboard, sourceDomId } from "../lib/answer";
 import { AnswerText } from "./AnswerText";
 import { CopyButton } from "./CopyButton";
+import { Fallback } from "./Fallback";
 import {
   ArrowDownIcon,
   ArrowIcon,
   ChevronIcon,
+  DownloadIcon,
   LogoMark,
   MenuIcon,
   PlusIcon,
@@ -16,6 +30,9 @@ import {
   StopIcon,
 } from "./icons";
 import { SourceCard } from "./SourceCard";
+
+// The Markdown and formula renderers are large, so they load after the first paint.
+const Markdown = lazy(() => import("./Markdown"));
 
 const SUGGESTIONS = [
   "What is a mutex and how can it cause a deadlock?",
@@ -26,6 +43,17 @@ const SUGGESTIONS = [
 const MAX_TURN_CHARS = 8000; // the API rejects longer messages
 
 interface Props {
+  /** The messages of a saved chat, or none. Render with a new `key` to switch chats. */
+  initialMessages: ChatMessage[];
+  /** Called with the whole conversation when a question is sent and when its reply ends. */
+  onSave: (messages: ChatMessage[]) => void;
+  onNewChat: () => void;
+  mode: Mode;
+  onModeChange: (mode: Mode) => void;
+  /** Answers with this model; undefined means the configured one. */
+  model?: string;
+  onAnswerFailed: () => void;
+  modelPicker: ReactNode;
   /** Files to search in, or undefined to search everything. */
   sources?: string[];
   /** False when no document is indexed yet; undefined while the list is still loading. */
@@ -36,13 +64,42 @@ interface Props {
 
 function historyOf(messages: ChatMessage[]): ChatTurn[] {
   return messages
-    .filter((m) => !m.error && m.content.trim() !== "")
+    .filter((m) => !m.error && m.kind !== "search" && m.content.trim() !== "")
     .slice(-MAX_HISTORY)
     .map((m) => ({ role: m.role, content: m.content.slice(0, MAX_TURN_CHARS) }));
 }
 
-export function Chat({ sources, hasDocuments, onOpenNav }: Props) {
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+function passagesFound(count: number): string {
+  if (count === 0) return "No matching passage.";
+  return count === 1 ? "1 passage" : `${count} passages, best match first`;
+}
+
+/** The formatted answer, or its plain text while the renderer loads and if it fails. */
+function RichAnswer(props: ComponentProps<typeof AnswerText>) {
+  const plain = <AnswerText {...props} />;
+  return (
+    <Fallback fallback={plain}>
+      <Suspense fallback={plain}>
+        <Markdown {...props} />
+      </Suspense>
+    </Fallback>
+  );
+}
+
+export function Chat({
+  initialMessages,
+  onSave,
+  onNewChat,
+  mode,
+  onModeChange,
+  model,
+  onAnswerFailed,
+  modelPicker,
+  sources,
+  hasDocuments,
+  onOpenNav,
+}: Props) {
+  const [messages, setMessages] = useState<ChatMessage[]>(initialMessages);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const bottom = useRef<HTMLDivElement>(null);
@@ -89,13 +146,17 @@ export function Chat({ sources, hasDocuments, onOpenNav }: Props) {
         abort.current.abort();
       } else if (e.altKey && e.code === "KeyN") {
         e.preventDefault();
-        reset();
-        field.current?.focus();
+        onNewChat();
       }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-    // reset only uses a ref and a state setter, so the first version is always current.
+  }, [onNewChat]);
+
+  // A new chat replaces this component, so the field is ready to type in. Not on touch screens,
+  // where focus opens the keyboard.
+  useEffect(() => {
+    if (window.matchMedia("(hover: hover)").matches) field.current?.focus();
   }, []);
 
   // Leaving the page stops the model instead of letting it write for nobody.
@@ -108,58 +169,67 @@ export function Chat({ sources, hasDocuments, onOpenNav }: Props) {
     return () => window.clearTimeout(timer);
   }, [highlight]);
 
-  function patch(id: string, change: (m: ChatMessage) => ChatMessage) {
-    setMessages((all) => all.map((m) => (m.id === id ? change(m) : m)));
-  }
-
   /** `base` is the conversation the question continues; a retry passes the messages before it. */
-  async function send(question: string, base: ChatMessage[] = messages) {
+  async function send(question: string, base: ChatMessage[] = messages, kind: Mode = mode) {
     const text = question.trim();
     if (!text || busy || blocked) return;
 
     const history = historyOf(base);
-    const replyId = crypto.randomUUID();
+    const asked: ChatMessage = { id: newId(), role: "user", content: text, kind };
+    let reply: ChatMessage = {
+      id: newId(),
+      role: "assistant",
+      content: "",
+      kind,
+      streaming: true,
+    };
+    const update = (change: Partial<ChatMessage>) => {
+      reply = { ...reply, ...change };
+      setMessages([...base, asked, reply]);
+    };
     setInput("");
     following.current = true;
     setAway(false);
-    setMessages([
-      ...base,
-      { id: crypto.randomUUID(), role: "user", content: text },
-      { id: replyId, role: "assistant", content: "", streaming: true },
-    ]);
+    update({});
+    onSave([...base, asked]);
     setBusy(true);
     const controller = new AbortController();
     abort.current = controller;
 
     try {
-      const result = await askStream(
-        text,
-        {
-          onQuery: (q) => patch(replyId, (m) => ({ ...m, searchedFor: q })),
-          onToken: (piece) => patch(replyId, (m) => ({ ...m, content: m.content + piece })),
-        },
-        { history, sources, signal: controller.signal },
-      );
-      patch(replyId, (m) => ({
-        ...m,
-        content: result.answer,
-        sources: result.sources,
-        answered: result.answered,
-        streaming: false,
-      }));
+      if (kind === "search") {
+        const found = await searchPassages(text, { sources, signal: controller.signal });
+        update({ content: passagesFound(found.length), sources: found, streaming: false });
+      } else {
+        const result = await askStream(
+          text,
+          {
+            onQuery: (q) => update({ searchedFor: q }),
+            onToken: (piece) => update({ content: reply.content + piece }),
+          },
+          { history, sources, model, signal: controller.signal },
+        );
+        update({
+          content: result.answer,
+          sources: result.sources,
+          answered: result.answered,
+          streaming: false,
+        });
+      }
     } catch (err) {
       if (isAbort(err)) {
-        patch(replyId, (m) => ({ ...m, streaming: false, stopped: true }));
+        update({ streaming: false, stopped: true });
       } else {
         const message = err instanceof Error ? err.message : "Something went wrong.";
-        patch(replyId, (m) => ({
-          ...m,
-          content: m.content ? `${m.content}\n\n${message}` : message,
+        update({
+          content: reply.content ? `${reply.content}\n\n${message}` : message,
           streaming: false,
           error: true,
-        }));
+        });
+        if (kind === "ask") onAnswerFailed();
       }
     } finally {
+      onSave([...base, asked, reply]);
       abort.current = null;
       setBusy(false);
     }
@@ -169,17 +239,12 @@ export function Chat({ sources, hasDocuments, onOpenNav }: Props) {
     abort.current?.abort();
   }
 
-  function reset() {
-    abort.current?.abort();
-    setMessages([]);
-  }
-
   /** Asks the question of a failed reply again, replacing the failed exchange. */
   function retry(replyId: string) {
     const index = messages.findIndex((m) => m.id === replyId);
     const question = index > 0 ? messages[index - 1] : undefined;
     if (!question || question.role !== "user") return;
-    void send(question.content, messages.slice(0, index - 1));
+    void send(question.content, messages.slice(0, index - 1), question.kind);
   }
 
   /** A citation marker was pressed: open the sources, scroll to the card and flash it. */
@@ -220,10 +285,21 @@ export function Chat({ sources, hasDocuments, onOpenNav }: Props) {
           </span>
         </div>
         {messages.length > 0 && (
-          <button className="btn-ghost" onClick={reset}>
-            <PlusIcon size={16} />
-            New chat
-          </button>
+          <>
+            <button
+              className="icon-btn"
+              aria-label="Export chat as Markdown"
+              title="Export as Markdown"
+              disabled={busy}
+              onClick={() => downloadMarkdown(messages)}
+            >
+              <DownloadIcon />
+            </button>
+            <button className="btn-ghost" onClick={onNewChat}>
+              <PlusIcon size={16} />
+              New chat
+            </button>
+          </>
         )}
       </header>
 
@@ -295,19 +371,16 @@ export function Chat({ sources, hasDocuments, onOpenNav }: Props) {
                     </span>
                     Searching your documents
                   </p>
+                ) : m.role === "user" || m.error || m.kind === "search" ? (
+                  <p>{m.content}</p>
                 ) : (
-                  <p>
-                    {m.role === "assistant" ? (
-                      <AnswerText
-                        text={m.content}
-                        sources={m.sources}
-                        onCite={(n) => openSource(m.id, n)}
-                      />
-                    ) : (
-                      m.content
-                    )}
-                    {m.streaming && <span className="cursor" aria-hidden="true" />}
-                  </p>
+                  <div className={`answer${m.streaming ? " streaming" : ""}`}>
+                    <RichAnswer
+                      text={m.content}
+                      sources={m.sources}
+                      onCite={(n) => openSource(m.id, n)}
+                    />
+                  </div>
                 )}
                 {m.stopped && <p className="stopped">Stopped.</p>}
                 {m.answered === false && !m.streaming && (
@@ -319,7 +392,9 @@ export function Chat({ sources, hasDocuments, onOpenNav }: Props) {
                   <details className="sources" open>
                     <summary>
                       <ChevronIcon size={14} className="chevron" />
-                      {m.sources.length} source{m.sources.length === 1 ? "" : "s"}
+                      {m.kind === "search"
+                        ? "Passages"
+                        : `${m.sources.length} source${m.sources.length === 1 ? "" : "s"}`}
                     </summary>
                     <ul>
                       {m.sources.map((s) => (
@@ -346,7 +421,8 @@ export function Chat({ sources, hasDocuments, onOpenNav }: Props) {
                         <span>Try again</span>
                       </button>
                     ) : (
-                      m.answered !== false && (
+                      m.answered !== false &&
+                      m.kind !== "search" && (
                         <CopyButton getText={() => answerForClipboard(m.content, m.sources)} />
                       )
                     )}
@@ -368,15 +444,40 @@ export function Chat({ sources, hasDocuments, onOpenNav }: Props) {
       </div>
 
       <div className="composer-wrap">
+        <div className="composer-bar">
+          <div className="segmented" role="group" aria-label="Mode">
+            <button
+              type="button"
+              aria-pressed={mode === "ask"}
+              title="The model writes an answer from your documents"
+              onClick={() => onModeChange("ask")}
+            >
+              Ask
+            </button>
+            <button
+              type="button"
+              aria-pressed={mode === "search"}
+              title="Shows the matching passages at once, without the model"
+              onClick={() => onModeChange("search")}
+            >
+              Search
+            </button>
+          </div>
+          {mode === "ask" && modelPicker}
+        </div>
         <form className="composer" onSubmit={onSubmit}>
           <input
             ref={field}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             placeholder={
-              noDocuments ? "Upload a document to start asking" : "Ask a question about your documents"
+              noDocuments
+                ? "Upload a document to start asking"
+                : mode === "search"
+                  ? "Find passages in your documents"
+                  : "Ask a question about your documents"
             }
-            aria-label="Question"
+            aria-label={mode === "search" ? "Search" : "Question"}
             disabled={blocked}
           />
           {busy ? (

@@ -229,6 +229,15 @@ export function demoResult(
   };
 }
 
+/** Search without the model: the passages of the topic the query is about. */
+export function demoSearch(query: string, selected?: string[]): Source[] {
+  const topic = topicOf(query);
+  if (!topic) return [];
+  return [...topic.first.sources, ...topic.more.sources]
+    .filter((s) => !selected || selected.includes(s.source))
+    .map((s, i) => ({ ...s, number: i + 1 }));
+}
+
 export function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {

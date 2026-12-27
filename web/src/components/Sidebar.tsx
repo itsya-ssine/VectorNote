@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { DEMO_MODE, deleteDocument, indexDocuments, listDocuments, uploadDocument } from "../lib/api";
+import { newId } from "../lib/id";
 import type { DocumentInfo, UploadItem } from "../lib/types";
 import { CloseIcon, LockIcon, LogoMark, TrashIcon, UploadIcon } from "./icons";
 
@@ -34,9 +35,18 @@ interface Props {
   onExcludedChange: (names: string[]) => void;
   /** Called with the names of the searchable documents whenever the list changes. */
   onDocumentsChange: (names: string[]) => void;
+  /** Shown above the documents (the saved chats). */
+  children?: ReactNode;
 }
 
-export function Sidebar({ open, onClose, excluded, onExcludedChange, onDocumentsChange }: Props) {
+export function Sidebar({
+  open,
+  onClose,
+  excluded,
+  onExcludedChange,
+  onDocumentsChange,
+  children,
+}: Props) {
   const [docs, setDocs] = useState<DocumentInfo[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -79,7 +89,7 @@ export function Sidebar({ open, onClose, excluded, onExcludedChange, onDocuments
     if (!files || files.length === 0) return;
     const batch = Array.from(files);
     const items: UploadItem[] = batch.map((file) => ({
-      id: crypto.randomUUID(),
+      id: newId(),
       name: file.name,
       percent: 0,
       phase: "uploading",
@@ -229,6 +239,8 @@ export function Sidebar({ open, onClose, excluded, onExcludedChange, onDocuments
         )}
 
         {notice && <p className="status failed">{notice}</p>}
+
+        {children}
 
         <h2 className="section-title">
           Documents

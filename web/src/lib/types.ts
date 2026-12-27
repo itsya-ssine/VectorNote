@@ -21,10 +21,28 @@ export interface ChatTurn {
   content: string;
 }
 
+/** What the composer does with the text: ask the model, or only look for passages. */
+export type Mode = "ask" | "search";
+
+export interface ModelsInfo {
+  default: string;
+  installed: string[];
+  /** Why no model can answer right now, or null. */
+  problem: string | null;
+}
+
+export interface ChatSummary {
+  id: string;
+  title: string;
+  updated_at: string;
+}
+
 export interface ChatMessage {
   id: string;
   role: "user" | "assistant";
   content: string;
+  /** "search" shows passages only; such messages are not part of the model's conversation. */
+  kind?: Mode;
   sources?: Source[];
   /** The question as it was rewritten for searching (follow-ups only). */
   searchedFor?: string;

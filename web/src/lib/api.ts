@@ -1,6 +1,17 @@
-import { DEMO_DOCUMENTS, demoResult, sleep } from "./demo";
+import { DEMO_DOCUMENTS, demoResult, demoSearch, sleep } from "./demo";
+import { newId } from "./id";
 import { parseSse } from "./sse";
-import type { AskResult, ChatTurn, DocumentInfo, IndexedFile, IngestResult } from "./types";
+import type {
+  AskResult,
+  ChatMessage,
+  ChatSummary,
+  ChatTurn,
+  DocumentInfo,
+  IndexedFile,
+  IngestResult,
+  ModelsInfo,
+  Source,
+} from "./types";
 
 export const DEMO_MODE = import.meta.env.VITE_DEMO_MODE === "true";
 export const API_URL: string = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
@@ -30,12 +41,33 @@ export function isAbort(err: unknown): boolean {
   return err instanceof DOMException && err.name === "AbortError";
 }
 
+/** `fetch` for the calls that just return JSON (or nothing), with readable errors. */
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}${path}`, init);
+  } catch (err) {
+    if (isAbort(err)) throw err;
+    throw new Error("Could not reach the backend.");
+  }
+  if (!res.ok) throw await failure(res);
+  return (res.status === 204 ? undefined : await res.json()) as T;
+}
+
+const jsonBody = (method: string, body: unknown): RequestInit => ({
+  method,
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
 // ---- questions -----------------------------------------------------------
 
 export interface AskOptions {
   history?: ChatTurn[];
   /** Only search these files. Leave out to search everything. */
   sources?: string[];
+  /** Another installed model than the configured one. */
+  model?: string;
   signal?: AbortSignal;
 }
 
@@ -68,6 +100,7 @@ export async function askStream(
         question,
         history: options.history ?? [],
         sources: options.sources,
+        model: options.model,
       }),
       signal: options.signal,
     });
@@ -116,6 +149,111 @@ async function demoStream(
     handlers.onToken(word);
   }
   return result;
+}
+
+interface SearchHit {
+  number: number;
+  source: string;
+  page: number;
+  text: string;
+  score: number;
+}
+
+/** The best passages for a query, without asking the model. */
+export async function searchPassages(
+  query: string,
+  options: { sources?: string[]; signal?: AbortSignal } = {},
+): Promise<Source[]> {
+  if (DEMO_MODE) {
+    await sleep(150, options.signal);
+    return demoSearch(query, options.sources);
+  }
+  const hits = await request<SearchHit[]>("/search", {
+    ...jsonBody("POST", { query, sources: options.sources }),
+    signal: options.signal,
+  });
+  return hits.map(({ text, ...rest }) => ({ ...rest, snippet: text }));
+}
+
+/** The installed models, or null in the demo, which has none. */
+export async function getModels(): Promise<ModelsInfo | null> {
+  return DEMO_MODE ? null : request<ModelsInfo>("/models");
+}
+
+// ---- conversations -------------------------------------------------------
+
+/** A message as the API stores it. */
+interface SavedMessage {
+  role: ChatMessage["role"];
+  content: string;
+  kind: "ask" | "search";
+  sources: Source[];
+  searched_for: string | null;
+  answered: boolean | null;
+  stopped: boolean;
+  error: boolean;
+}
+
+const toSaved = (m: ChatMessage): SavedMessage => ({
+  role: m.role,
+  content: m.content,
+  kind: m.kind ?? "ask",
+  sources: m.sources ?? [],
+  searched_for: m.searchedFor ?? null,
+  answered: m.answered ?? null,
+  stopped: m.stopped ?? false,
+  error: m.error ?? false,
+});
+
+const fromSaved = (m: SavedMessage): ChatMessage => ({
+  id: newId(),
+  role: m.role,
+  content: m.content,
+  kind: m.kind,
+  sources: m.role === "assistant" ? m.sources : undefined,
+  searchedFor: m.searched_for ?? undefined,
+  answered: m.answered ?? undefined,
+  stopped: m.stopped,
+  error: m.error,
+});
+
+// The demo keeps conversations in the page only.
+const demoChats = new Map<string, { summary: ChatSummary; messages: SavedMessage[] }>();
+
+export async function listChats(): Promise<ChatSummary[]> {
+  return DEMO_MODE ? [] : request<ChatSummary[]>("/chats");
+}
+
+export async function getChat(id: string): Promise<ChatMessage[]> {
+  if (DEMO_MODE) {
+    const chat = demoChats.get(id);
+    if (!chat) throw new Error("This conversation no longer exists.");
+    return chat.messages.map(fromSaved);
+  }
+  const chat = await request<{ messages: SavedMessage[] }>(`/chats/${id}`);
+  return chat.messages.map(fromSaved);
+}
+
+export async function saveChat(
+  id: string,
+  title: string,
+  messages: ChatMessage[],
+): Promise<ChatSummary> {
+  const saved = messages.map(toSaved);
+  if (DEMO_MODE) {
+    const summary = { id, title, updated_at: new Date().toISOString() };
+    demoChats.set(id, { summary, messages: saved });
+    return summary;
+  }
+  return request<ChatSummary>(`/chats/${id}`, jsonBody("PUT", { title, messages: saved }));
+}
+
+export async function deleteChat(id: string): Promise<void> {
+  if (DEMO_MODE) {
+    demoChats.delete(id);
+    return;
+  }
+  await request<void>(`/chats/${id}`, { method: "DELETE" });
 }
 
 // ---- documents -----------------------------------------------------------
