@@ -38,13 +38,21 @@ class AskResponse(BaseModel):
 
 class DocumentInfo(BaseModel):
     name: str
-    size_bytes: int
+    size_bytes: int | None  # None: indexed, but the file is not in the data directory
+    chunks: int  # 0: not indexed yet, so not searchable
 
 
 class IngestResponse(BaseModel):
     filename: str
     status: str
     chunks_added: int
+
+
+class IndexedFile(BaseModel):
+    filename: str
+    status: str
+    chunks_added: int
+    error: str | None = None
 
 
 class DeleteResponse(BaseModel):

@@ -47,8 +47,10 @@ services:
       VECTORNOTE_RETRIEVAL_MODE: ${VECTORNOTE_RETRIEVAL_MODE:-hybrid}
       VECTORNOTE_MIN_RELEVANCE: ${VECTORNOTE_MIN_RELEVANCE:-0.35}
       VECTORNOTE_MAX_UPLOAD_MB: ${VECTORNOTE_MAX_UPLOAD_MB:-50}
+      # Names the UI is opened under. Add this machine's address to use it from your network.
+      VECTORNOTE_ALLOWED_HOSTS: ${VECTORNOTE_ALLOWED_HOSTS:-localhost,127.0.0.1,::1}
     volumes:
-      - ./data:/data        # your documents; add files here or upload them in the UI
+      - ./data:/data        # your documents; add files here, or upload them in the UI
       - chroma:/chroma      # the index
     ports:
       - "127.0.0.1:8000:8000"   # API and its docs at /docs; only reachable from this machine
@@ -60,7 +62,7 @@ services:
       api:
         condition: service_healthy
     ports:
-      - "127.0.0.1:3000:8080"   # the UI; use "3000:8080" to open it to your network
+      - "127.0.0.1:3000:8080"   # the UI; for your network: "3000:8080" and VECTORNOTE_ALLOWED_HOSTS
     restart: unless-stopped
 
 volumes:

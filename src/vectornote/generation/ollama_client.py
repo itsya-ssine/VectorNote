@@ -75,6 +75,11 @@ class OllamaClient:
                 f"Ollama did not answer within {self.timeout:.0f}s. "
                 "The model may still be loading, or it is too large for this machine."
             )
+        if not isinstance(exc, httpx.ConnectError):
+            return OllamaUnavailableError(
+                "The connection to Ollama was lost before the answer was complete. "
+                "It may have run out of memory or been restarted; try again."
+            )
         return OllamaUnavailableError(
             f"Cannot reach Ollama at {self.base_url}. Is it running? Start it with `ollama serve`."
         )
@@ -90,7 +95,7 @@ class OllamaClient:
         try:
             with httpx.Client(timeout=self.timeout, transport=self._transport) as client:
                 response = client.post(f"{self.base_url}/api/chat", json=payload)
-        except (httpx.ConnectError, httpx.TimeoutException) as exc:
+        except httpx.TransportError as exc:
             raise self._unavailable(exc) from exc
         if response.status_code == 404:
             raise OllamaModelNotFoundError(
@@ -132,7 +137,7 @@ class OllamaClient:
                             yield piece
                         if data.get("done"):
                             break
-        except (httpx.ConnectError, httpx.TimeoutException) as exc:
+        except httpx.TransportError as exc:
             raise self._unavailable(exc) from exc
         rest = visible.finish()
         if rest:

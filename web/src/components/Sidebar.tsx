@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
-import { DEMO_MODE, deleteDocument, listDocuments, uploadDocument } from "../lib/api";
+import { DEMO_MODE, deleteDocument, indexDocuments, listDocuments, uploadDocument } from "../lib/api";
 import type { DocumentInfo, UploadItem } from "../lib/types";
 import { CloseIcon, LockIcon, LogoMark, TrashIcon, UploadIcon } from "./icons";
 
@@ -15,6 +15,11 @@ function resultMessage(status: string, chunks: number): string {
   return `${verb}: ${chunks} passage${chunks === 1 ? "" : "s"}.`;
 }
 
+function describeDocument(doc: DocumentInfo): string {
+  const size = doc.size_bytes === null ? "File not in the data folder" : formatSize(doc.size_bytes);
+  return doc.chunks === 0 ? `${size} · Not indexed` : size;
+}
+
 function extensionOf(name: string): string {
   const dot = name.lastIndexOf(".");
   return dot === -1 ? "FILE" : name.slice(dot + 1, dot + 5).toUpperCase();
@@ -27,7 +32,7 @@ interface Props {
   /** Names of the files that are left out of searches. */
   excluded: string[];
   onExcludedChange: (names: string[]) => void;
-  /** Called with the current file names whenever the list changes. */
+  /** Called with the names of the searchable documents whenever the list changes. */
   onDocumentsChange: (names: string[]) => void;
 }
 
@@ -38,6 +43,7 @@ export function Sidebar({ open, onClose, excluded, onExcludedChange, onDocuments
   const [uploads, setUploads] = useState<UploadItem[]>([]);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [indexing, setIndexing] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [loading, setLoading] = useState(true);
   const input = useRef<HTMLInputElement>(null);
@@ -48,7 +54,7 @@ export function Sidebar({ open, onClose, excluded, onExcludedChange, onDocuments
       const list = await listDocuments();
       setDocs(list);
       setLoadError(null);
-      onDocumentsChange(list.map((d) => d.name));
+      onDocumentsChange(list.filter((d) => d.chunks > 0).map((d) => d.name));
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : "Could not load the documents.");
     } finally {
@@ -106,6 +112,25 @@ export function Sidebar({ open, onClose, excluded, onExcludedChange, onDocuments
     await refresh();
   }
 
+  async function onIndex() {
+    setIndexing(true);
+    setNotice(null);
+    try {
+      const results = await indexDocuments();
+      const problems = results.flatMap((r) => {
+        if (r.status === "failed") return [r.error ?? `Could not read ${r.filename}.`];
+        if (r.status === "empty") return [`${r.filename} contains no readable text.`];
+        return [];
+      });
+      if (problems.length > 0) setNotice(problems.join(" "));
+      await refresh();
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Could not index the documents.");
+    } finally {
+      setIndexing(false);
+    }
+  }
+
   async function onDelete(name: string) {
     if (!window.confirm(`Remove "${name}" and its indexed passages?`)) return;
     setDeleting(name);
@@ -132,6 +157,8 @@ export function Sidebar({ open, onClose, excluded, onExcludedChange, onDocuments
       excluded.includes(name) ? excluded.filter((n) => n !== name) : [...excluded, name],
     );
   }
+
+  const waiting = docs.filter((d) => d.chunks === 0).length;
 
   return (
     <aside className={`sidebar${open ? " open" : ""}`} aria-label="Documents">
@@ -215,6 +242,18 @@ export function Sidebar({ open, onClose, excluded, onExcludedChange, onDocuments
             </button>
           </p>
         )}
+        {waiting > 0 && (
+          <p className="status index-note" role="status">
+            {waiting === 1 ? "1 file is" : `${waiting} files are`} not searchable yet.{" "}
+            <button
+              className="link"
+              disabled={indexing || uploading}
+              onClick={() => void onIndex()}
+            >
+              {indexing ? "Indexing, this can take a while..." : "Index now"}
+            </button>
+          </p>
+        )}
         <ul className="docs" aria-busy={loading}>
           {loading &&
             [0, 1, 2].map((i) => (
@@ -230,11 +269,12 @@ export function Sidebar({ open, onClose, excluded, onExcludedChange, onDocuments
             <li className="empty">No documents yet.</li>
           )}
           {docs.map((d) => {
-            const off = excluded.includes(d.name);
+            const pending = d.chunks === 0;
+            const off = pending || excluded.includes(d.name);
             return (
               <li key={d.name} className={`doc${off ? " off" : ""}`}>
                 <label className="doc-pick" title="Include in searches">
-                  <input type="checkbox" checked={!off} onChange={() => toggle(d.name)} />
+                  <input type="checkbox" checked={!off} disabled={pending} onChange={() => toggle(d.name)} />
                   <span className="file-badge" aria-hidden="true">
                     {extensionOf(d.name)}
                   </span>
@@ -242,7 +282,7 @@ export function Sidebar({ open, onClose, excluded, onExcludedChange, onDocuments
                     <span className="doc-name" title={d.name}>
                       {d.name}
                     </span>
-                    <span className="doc-size">{formatSize(d.size_bytes)}</span>
+                    <span className="doc-size">{describeDocument(d)}</span>
                   </span>
                 </label>
                 <button

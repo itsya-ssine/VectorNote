@@ -37,7 +37,18 @@ export interface ChatMessage {
 
 export interface DocumentInfo {
   name: string;
-  size_bytes: number;
+  /** Null when the document is indexed but its file is not in the data folder. */
+  size_bytes: number | null;
+  /** Indexed passages; 0 means the file is not searchable yet. */
+  chunks: number;
+}
+
+/** Outcome for one file of `POST /documents/index`. */
+export interface IndexedFile {
+  filename: string;
+  status: string;
+  chunks_added: number;
+  error: string | null;
 }
 
 export interface IngestResult {

@@ -83,9 +83,9 @@ browser -> web (nginx :8080)  -- static UI
 4. **Embed** (`embeddings/`): `all-MiniLM-L6-v2` through sentence-transformers, batched,
    L2-normalized, loaded lazily.
 5. **Store** (`store/chroma_store.py`): persistent Chroma collection with cosine similarity.
-   The embedding model name and each file's content hash are stored with the index.
+   The embedding model name and each file's content hash (with the chunk settings) are stored with the index.
 
-`RagService.ingest_path` skips files whose content hash is unchanged. An edited file
+`RagService.ingest_path` skips files whose content hash and chunk settings are unchanged. An edited file
 replaces its old chunks only after the new embeddings were computed, so a failure never
 leaves the index empty. Uploads are saved into `data/` under a sanitized name and only
 replace an existing file once they ingest successfully.
@@ -95,10 +95,15 @@ replace an existing file once they ingest successfully.
 | Method | Path | Status |
 |---|---|---|
 | GET | `/health` | done |
-| GET | `/documents` | done |
+| GET | `/documents` | done (files in `data/` and everything indexed) |
+| POST | `/documents/index` | done (index files copied in by hand) |
+| DELETE | `/documents/{name}` | done |
 | POST | `/ingest` | done |
 | POST | `/ask` | done |
 | POST | `/ask/stream` | done (Server-Sent Events) |
+
+`api/origins.py` refuses requests from other websites (unknown `Host` or foreign `Origin`), since
+the API has no login.
 
 ## Retrieval
 

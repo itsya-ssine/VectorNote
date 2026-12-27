@@ -19,6 +19,7 @@ from vectornote.api.schemas import (
     DeleteResponse,
     DocumentInfo,
     HealthResponse,
+    IndexedFile,
     IngestResponse,
     SourceRef,
 )
@@ -41,19 +42,28 @@ def health() -> HealthResponse:
 
 
 @router.get("/documents", response_model=list[DocumentInfo])
-def list_documents(settings: SettingsDep) -> list[DocumentInfo]:
-    """List the files currently in the data directory."""
-    data_dir = settings.data_dir
-    if not data_dir.is_dir():
-        return []
+def list_documents(service: ServiceDep) -> list[DocumentInfo]:
+    """List the files in the data directory (and its folders) and everything indexed."""
     return [
-        DocumentInfo(name=p.name, size_bytes=p.stat().st_size)
-        for p in sorted(data_dir.iterdir())
-        if p.is_file() and not p.name.startswith(".")
+        DocumentInfo(name=d.name, size_bytes=d.size_bytes, chunks=d.chunks)
+        for d in service.documents()
     ]
 
 
-@router.delete("/documents/{name}", response_model=DeleteResponse)
+@router.post("/documents/index", response_model=list[IndexedFile])
+def index_documents(service: ServiceDep, settings: SettingsDep) -> list[IndexedFile]:
+    """Index new and changed files that were copied into the data directory by hand."""
+    if not settings.data_dir.is_dir():
+        return []
+    return [
+        IndexedFile(
+            filename=r.source, status=r.status, chunks_added=r.chunks_added, error=r.error
+        )
+        for r in service.ingest_directory(settings.data_dir)
+    ]
+
+
+@router.delete("/documents/{name:path}", response_model=DeleteResponse)
 def delete_document(name: str, service: ServiceDep) -> DeleteResponse:
     """Remove a file from the data directory and drop its chunks from the index."""
     try:

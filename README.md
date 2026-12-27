@@ -123,9 +123,9 @@ docker compose -f docker-compose.prebuilt.yml up
 
 `VECTORNOTE_VERSION=1.0.0` pins a release (the default is the latest). The images are built for amd64 (Intel and AMD); on Apple Silicon Docker runs them through emulation, or you can build natively with `docker compose up --build`.
 
-- **Your documents:** drop files into `data/` (it is mounted into the container) or upload them in the UI. Index files you copied by hand with `docker compose exec api vectornote ingest`.
+- **Your documents:** drop files into `data/` (it is mounted into the container) or upload them in the UI. Files you copied by hand show as "Not indexed" in the UI: press **Index now**, or run `docker compose exec api vectornote ingest`.
 - **Your data stays here:** `data/` is a folder on your machine, the index lives in the `chroma` volume, and the models in the `ollama` volume. The image never contains your documents (only `src/` and the lock file are copied into the build), and the embedding model is baked in at build time, so the API container runs with `HF_HUB_OFFLINE=1`.
-- **Ports:** the UI is on 3000 and the API (with docs at `/docs`) on 8000, both bound to `127.0.0.1` so only your machine can reach them. Change the left-hand part of `ports:` in `docker-compose.yml` to open them to your network.
+- **Ports:** the UI is on 3000 and the API (with docs at `/docs`) on 8000, both bound to `127.0.0.1` so only your machine can reach them. To open the UI to your network, change its `ports:` entry in `docker-compose.yml` and add the address you will type in the browser to `VECTORNOTE_ALLOWED_HOSTS` (for example `localhost,127.0.0.1,192.168.1.20`). There is no login, so anyone on that network can then read and change your documents.
 - **Another model:** `VECTORNOTE_LLM_MODEL=qwen2.5:3b docker compose up -d` pulls and uses it. The other settings of [Configuration](#configuration) work the same way.
 - **GPU:** with an NVIDIA GPU and the NVIDIA Container Toolkit, uncomment the `deploy:` block of the `ollama` service. On macOS, Docker cannot use the GPU, so answers are slow; run Ollama natively and follow the quick start above instead.
 - **Start over:** `docker compose down` stops everything and keeps your data; add `-v` to also delete the index and the downloaded models.
@@ -156,7 +156,7 @@ The React UI talks to the API and works on desktop and phone-sized screens. More
 
 - **Chat:** answers stream in word by word, with a Stop button; follow-up questions work because the last messages are sent along, and the rewritten question is shown. A "Follow answer" button appears when you scroll up while an answer is being written.
 - **Citations:** the `[1]` markers are buttons that open the sources, scroll to the passage and highlight it. Each answer and each passage has a copy button.
-- **Documents:** upload several files at once with per-file progress, remove a file and its passages, and untick a document to leave it out of the search.
+- **Documents:** upload several files at once with per-file progress, remove a file and its passages, index files that were copied into `data/` by hand, and untick a document to leave it out of the search.
 - **States:** an empty index explains how to add a document, failed answers have a "Try again" button, and "I couldn't find it" replies are styled as refusals.
 - **Demo:** the same UI runs as a static site with canned answers (seven topics, follow-ups, refusals) and no backend. It is live at https://vector-note.vercel.app/, built from `web/` and deployed to Vercel; see [web/README.md](web/README.md#deploy-the-demo-to-vercel).
 - **Shortcuts:** `/` focuses the question, `Esc` stops the answer (or closes the drawer on small screens), `Alt+N` starts a new chat.
@@ -165,7 +165,7 @@ The React UI talks to the API and works on desktop and phone-sized screens. More
 
 | Command | What it does |
 |---|---|
-| `vectornote ingest [paths...] [--force] [--prune]` | Index files or folders (default: `data/`). `--force` re-indexes unchanged files. `--prune` removes files that left `data/` from the index. |
+| `vectornote ingest [paths...] [--force] [--prune]` | Index files or folders (default: `data/`). Unchanged files are skipped, unless the chunk settings changed; `--force` re-indexes them anyway. `--prune` removes files that left `data/` from the index. |
 | `vectornote search "<question>" [-k N] [--mode vector\|bm25\|hybrid] [--source FILE] [--min-score X] [--full]` | Show the most relevant passages with score, file and page. `--source` can be repeated. `--min-score` is a minimum cosine similarity (vector and hybrid modes). In hybrid mode each result also shows its cosine and BM25 scores. |
 | `vectornote chat [-k N] [--mode ...] [--source FILE]` | Interactive conversation with your documents. Follow-ups such as "explain that more" are rewritten into standalone questions first, and the rewrite is shown as `(searching for: ...)`. `/reset` forgets the conversation, `/exit` quits. Needs Ollama. |
 | `vectornote eval scaffold [-n N] [--suggest] [-o FILE]` | Draft an evaluation question file whose `expected` pages are real pages of your documents. You write the questions; `--suggest` lets the local model propose some for you to review. See [eval/README.md](eval/README.md). |
@@ -180,10 +180,11 @@ The React UI talks to the API and works on desktop and phone-sized screens. More
 | Method | Path | Status |
 |---|---|---|
 | `GET` | `/health` | done |
-| `GET` | `/documents` | done: files in `data/` |
-| `DELETE` | `/documents/{name}` | done: remove the file from `data/` and its chunks from the index (404 if unknown) |
-| `POST` | `/ingest` | done: upload a file and index it (413 above `VECTORNOTE_MAX_UPLOAD_MB`, 415 for unsupported types, 422 for unreadable files) |
-| `POST` | `/ask` | done: `{question, top_k?, sources?, mode?, history?}` where `history` is the earlier messages `[{role: "user"\|"assistant", content}]` (the server keeps no conversation state; the client sends it each time). Returns `{answer, answered, standalone_question, cited, sources[]}`; 503 if Ollama is down or the model is missing |
+| `GET` | `/documents` | done: files in `data/` (with its folders) and everything indexed, as `{name, size_bytes, chunks}`. `chunks` is 0 for a file that is not indexed yet; `size_bytes` is null when only the index has it |
+| `POST` | `/documents/index` | done: index new and changed files in `data/`; returns `{filename, status, chunks_added, error}` per file |
+| `DELETE` | `/documents/{name}` | done: remove the file from `data/` and its chunks from the index (404 if unknown); `name` can include a folder |
+| `POST` | `/ingest` | done: upload a file and index it (413 above `VECTORNOTE_MAX_UPLOAD_MB`, 415 for unsupported types, 422 for unreadable files and files without text, such as scans) |
+| `POST` | `/ask` | done: `{question, top_k?, sources?, mode?, history?}` where `history` is the earlier messages `[{role: "user"\|"assistant", content}]` (the server keeps no conversation state; the client sends it each time). Returns `{answer, answered, standalone_question, cited, sources[]}`; 503 if Ollama is down, the connection drops, the model is missing, or the index was built with another embedding model. `sources` limits the search to those files: leave it out to search everything, while an empty list finds nothing |
 | `POST` | `/ask/stream` | done: same request as `/ask`, answered as Server-Sent Events: a `query` event (`{"question"}`) when a follow-up was rewritten, many `token` events (`{"text"}`), then `done` (same JSON as `/ask`), or `error` (`{"detail"}`) if the model fails midway. Closing the connection stops the model. |
 
 ## Configuration
@@ -197,11 +198,12 @@ Set these as environment variables. A `.env` file is not loaded automatically ye
 | `VECTORNOTE_EMBEDDING_MODEL` | `sentence-transformers/all-MiniLM-L6-v2` | Embedding model. `hashing` selects a tiny dependency-free embedder for tests and offline smoke runs (word matching only, no semantics). |
 | `VECTORNOTE_RETRIEVAL_MODE` | `hybrid` | Default search mode: `vector`, `bm25` or `hybrid` |
 | `VECTORNOTE_MIN_RELEVANCE` | `0.35` | Minimum cosine similarity for a passage to be used in an answer (chosen from the threshold table of `eval run`, see [Evaluation](#evaluation)) |
-| `VECTORNOTE_CHUNK_SIZE` | `800` | Target chunk size in characters. Re-index into a fresh `VECTORNOTE_CHROMA_DIR` after changing it |
+| `VECTORNOTE_CHUNK_SIZE` | `800` | Target chunk size in characters. Run `vectornote ingest` after changing it |
 | `VECTORNOTE_CHUNK_OVERLAP` | `100` | Characters shared by neighbouring chunks |
 | `VECTORNOTE_LLM_MODEL` | `llama3.2:3b` | Ollama model used for answers |
 | `VECTORNOTE_OLLAMA_URL` | `http://localhost:11434` | Ollama server |
 | `VECTORNOTE_CORS_ORIGINS` | `http://localhost:3000` | Allowed browser origins, comma separated |
+| `VECTORNOTE_ALLOWED_HOSTS` | `localhost,127.0.0.1,::1` | Host names (without port) the API answers to, comma separated; anything else gets a 403. `*` switches the check off |
 | `VECTORNOTE_MAX_UPLOAD_MB` | `50` | Largest file `POST /ingest` accepts; bigger ones get a 413 before anything is stored. With Docker, nginx also caps requests at 100 MB (`web/nginx.conf`) |
 
 The index remembers which embedding model built it. If you change the model, VectorNote refuses to mix vectors and asks you to delete `chroma_db/` and ingest again.
@@ -289,7 +291,7 @@ The raw output is in [eval/results/](eval/results/): `chunks-400.md`, `chunks-80
 
 ## Limitations
 
-- **Scanned PDFs are not read.** VectorNote uses the text layer of a PDF. A scan without text is indexed as empty (and logged as such) because OCR is not included. Tables and figures come out as plain text or are ignored.
+- **Scanned PDFs are not read.** VectorNote uses the text layer of a PDF. OCR is not included, so uploading a scan without text is refused with an explanation, and `vectornote ingest` reports it as `empty`. Tables and figures come out as plain text or are ignored.
 - **Retrieval was measured on English text only.** The benchmark is one English textbook, and the default embedding model, `all-MiniLM-L6-v2`, is trained mostly on English. The "I couldn't find it" message also exists in French, but search quality for other languages is untested. For another language, pick a multilingual embedding model (`VECTORNOTE_EMBEDDING_MODEL`) and index again.
 - **Answers are only as good as a small local model.** With `llama3.2:3b`, about one answer in ten has no `[n]` marker, 79% cite an expected page, and the model-judged faithfulness is 79% (a rough signal). Open the cited page for anything that matters. A larger model through Ollama (`VECTORNOTE_LLM_MODEL`) is the first thing to try.
 - **Answers are slow on a CPU:** about 54 seconds at the median on the benchmark machine. Streaming shows the words as they come; a GPU or a smaller model helps.
@@ -305,8 +307,9 @@ The raw output is in [eval/results/](eval/results/): `chunks-400.md`, `chunks-80
 
 ### Safety of the API
 
-The API has no login: it is meant for one person on their own machine, so it listens on `127.0.0.1` by default and the Docker setup publishes its ports on `127.0.0.1` only. Do not expose it to the internet as is. Within that, uploads are limited:
+The API has no login: it is meant for one person on their own machine, so it listens on `127.0.0.1` by default and the Docker setup publishes its ports on `127.0.0.1` only. Do not expose it to the internet as is. Within that:
 
+- Other websites cannot use the API through your browser: a request with an unknown `Host`, or an `Origin` that is not local or listed in `VECTORNOTE_CORS_ORIGINS`, gets a 403.
 - Only `.pdf`, `.md` and `.txt` files are accepted (415 otherwise), up to `VECTORNOTE_MAX_UPLOAD_MB`; an oversized upload is refused from its declared size before it is written to disk.
 - File names are reduced to a plain name inside `data/` (no folders, no `..`, no hidden files, at most 200 bytes), so an upload cannot write anywhere else.
 - A file replaces an existing one only if it indexes successfully, and a failed upload leaves nothing behind.
@@ -383,4 +386,4 @@ CHANGELOG.md      what changed in each release
 
 ## License
 
-MIT
+VectorNote's own code is [MIT](LICENSE). It reads PDFs with [PyMuPDF](https://pymupdf.readthedocs.io/), which is licensed under the GNU AGPL 3.0 or a commercial license from Artifex. The published API image includes PyMuPDF, so if you redistribute that image or offer a modified version over a network, check the AGPL's terms.
