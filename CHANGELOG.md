@@ -2,7 +2,7 @@
 
 All notable changes to VectorNote. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.0.1] - 2026-12-27
 
 After upgrading, the next `vectornote ingest` re-indexes every file once, because the index now also records the chunk settings.
 
@@ -58,4 +58,5 @@ First release: an offline, privacy-first RAG study assistant. Ask questions abou
 
 See [Limitations](https://github.com/itsya-ssine/VectorNote#limitations) in the README: scanned PDFs need OCR, which is not included; retrieval was measured on English text only; and the 3B model cites the expected page in about 79% of answers.
 
+[1.0.1]: https://github.com/itsya-ssine/VectorNote/releases/tag/v1.0.1
 [1.0.0]: https://github.com/itsya-ssine/VectorNote/releases/tag/v1.0.0
