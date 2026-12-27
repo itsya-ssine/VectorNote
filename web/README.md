@@ -25,7 +25,7 @@ Two modes, one codebase:
   a refusal and suggests rephrasing or checking the ticked documents.
 - **Uploads:** several files at a time, each with a progress bar, then "Indexing" while the server
   embeds it. A file that fails (wrong type, unreadable PDF) shows its own error and does not stop the others.
-- **Documents:** the list comes from `GET /documents`; the × button removes a file and its indexed passages.
+- **Documents:** the list comes from `GET /documents`; the × button removes a file and its indexed passages. Files copied into `data/` by hand are marked "Not indexed" until you press "Index now" (`POST /documents/index`).
 - **Search filter:** untick a document to leave it out of the search. Nothing is filtered until you untick one.
 
 In static demo mode the same screens run on canned data, so uploads and deletes only change the list in the page.

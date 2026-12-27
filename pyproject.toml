@@ -1,7 +1,7 @@
 [project]
 name = "vectornote"
 version = "1.0.0"
-description = "Offline RAG study assistant: FastAPI backend, Next.js frontend, local LLMs via Ollama."
+description = "Offline RAG study assistant: FastAPI backend, React frontend, local LLMs via Ollama."
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }

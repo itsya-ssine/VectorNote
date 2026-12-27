@@ -2,6 +2,33 @@
 
 All notable changes to VectorNote. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+After upgrading, the next `vectornote ingest` re-indexes every file once, because the index now also records the chunk settings.
+
+### Added
+
+- `POST /documents/index` and an "Index now" button for files copied into `data/` by hand.
+- `VECTORNOTE_ALLOWED_HOSTS`. **If you open VectorNote from another machine, add the address you use**, or requests get a 403.
+
+### Changed
+
+- `GET /documents` lists files in folders and everything indexed, with a `chunks` count. `size_bytes` is null when the file is not in `data/`.
+- Uploading a file without any text (such as a scan) is refused with 422 instead of being stored as `empty`.
+
+### Fixed
+
+- Uploading a scan no longer replaces an existing document of the same name.
+- Documents in folders of `data/` can be deleted through the API and the UI.
+- An empty `sources` list finds nothing instead of searching every document.
+- Changing the chunk settings re-indexes files on the next `ingest`.
+- A dropped connection to Ollama, or an index built with another embedding model, gives a clear 503 instead of a 500.
+
+### Security
+
+- Other websites can no longer send requests to the API through your browser: unknown `Host` and foreign `Origin` headers are refused.
+- Updated dependencies with known vulnerabilities, including Vite.
+
 ## [1.0.0] - 2026-11-05
 
 First release: an offline, privacy-first RAG study assistant. Ask questions about your own PDFs, slides and notes and get answers that cite the file and page they came from, with everything running on your machine.
