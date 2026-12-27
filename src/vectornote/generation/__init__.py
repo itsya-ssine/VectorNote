@@ -6,6 +6,7 @@ from vectornote.generation.ollama_client import (
     OllamaError,
     OllamaModelNotFoundError,
     OllamaUnavailableError,
+    SelectableChatModel,
 )
 
 __all__ = [
@@ -14,4 +15,5 @@ __all__ = [
     "OllamaError",
     "OllamaModelNotFoundError",
     "OllamaUnavailableError",
+    "SelectableChatModel",
 ]

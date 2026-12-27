@@ -26,8 +26,9 @@ for (const file of assets) {
   for (const forbidden of ["vectornote serve", "localhost:8000", "/ask/stream"]) {
     if (js.includes(forbidden)) problems.push(`${file} contains "${forbidden}": not built in demo mode`);
   }
-  if (!js.includes("operating-systems-lecture-05.pdf")) problems.push(`${file} has no demo documents`);
 }
+const hasDemo = (f) => readFileSync(join(dist, "assets", f), "utf8").includes("operating-systems-lecture-05.pdf");
+if (!assets.some(hasDemo)) problems.push("the bundle has no demo documents");
 
 // The deployment config must be valid and keep the build output where Vercel looks for it.
 try {

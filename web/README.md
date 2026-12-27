@@ -17,6 +17,13 @@ Two modes, one codebase:
 - **Sources:** every answer lists the passages it cites, numbered like the `[1]` markers in the text.
   The markers are buttons: press one to open the list, scroll to that passage and highlight it
   (hover shows the file and page). Long passages have a "Show more" toggle.
+- **Formatting** (`components/Markdown.tsx`): Markdown with tables and KaTeX formulas, loaded after the
+  first paint. `lib/math.ts` turns `\(x\)`, `\[x\]` and `$x$` into `$$x$$` and leaves prices alone.
+  Raw HTML is not interpreted and images are not loaded.
+- **Saved chats** (`lib/useChats.ts`): saved through `/chats` after each question and each reply. The demo
+  keeps them in the page only.
+- **Ask or Search:** Search lists passages from `/search`. Those messages are not sent to the model later.
+- **Model** (`lib/useModels.ts`): the list comes from `GET /models` and is refreshed when the window gets focus.
 - **Copy:** each answer has a Copy button that copies the text followed by its list of sources
   (`[1] file.pdf, p. 12`), and each passage has a small button that copies just that passage.
 - **Empty and error states:** with no document indexed yet, the chat explains how to add one instead of

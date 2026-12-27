@@ -99,11 +99,21 @@ replace an existing file once they ingest successfully.
 | POST | `/documents/index` | done (index files copied in by hand) |
 | DELETE | `/documents/{name}` | done |
 | POST | `/ingest` | done |
+| POST | `/search` | done (passages only, no model) |
+| GET | `/models` | done (installed Ollama models) |
+| GET, PUT, DELETE | `/chats`, `/chats/{id}` | done (saved conversations) |
 | POST | `/ask` | done |
 | POST | `/ask/stream` | done (Server-Sent Events) |
 
 `api/origins.py` refuses requests from other websites (unknown `Host` or foreign `Origin`), since
 the API has no login.
+
+## Saved chats
+
+`chats.py` keeps the web UI's conversations in one SQLite file, outside the index folder so that
+rebuilding the index does not delete them. The client chooses the ID and sends the whole
+conversation with `PUT` when a question is asked and when its reply ends. Answering does not read
+this store: `/ask` still gets the recent messages as `history`.
 
 ## Retrieval
 

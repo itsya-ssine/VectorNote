@@ -2,6 +2,20 @@
 
 All notable changes to VectorNote. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **Saved chats:** conversations in the web UI are saved on your machine (`VECTORNOTE_CHATS_DIR`), listed in the sidebar, reopened after a refresh, and can be exported as Markdown.
+- **Formatted answers:** lists, tables, code and LaTeX formulas. Images in answers are never loaded.
+- **Model picker:** choose any installed Ollama model, and see when Ollama is not running (`GET /models`, `model` in `/ask`).
+- **Search mode:** see the matching passages without waiting for the model (`POST /search`).
+- Unit tests for the web helpers (`npm test`).
+
+### Fixed
+
+- The web UI works when opened from another machine over plain HTTP, where browsers do not offer `crypto.randomUUID`.
+
 ## [1.0.1] - 2026-12-27
 
 After upgrading, the next `vectornote ingest` re-indexes every file once, because the index now also records the chunk settings.

@@ -29,6 +29,9 @@ Version 1.0. The full question-answering pipeline works from the command line, t
 | Cited answers from a local LLM (`ask`, `POST /ask`), with an "I couldn't find it" path |
 | Streaming answers word by word (CLI and Server-Sent Events) |
 | Conversation memory: follow-ups like "explain that more" are rewritten before searching (`chat`) |
+| Saved chats in the web UI, with Markdown export |
+| Search without the model: the matching passages in milliseconds |
+| Choose any installed Ollama model per question |
 | FastAPI endpoints for upload (size-limited, safe file names), listing, delete, health and questions |
 | Evaluation harness: question-set tools and `eval run` (hit rate, MRR, latency, citations, refusals) |
 | Evaluation set: 46 questions with expected pages (`eval/questions.jsonl`) |
@@ -124,11 +127,11 @@ docker compose -f docker-compose.prebuilt.yml up
 `VECTORNOTE_VERSION=1.0.1` pins a release (the default is the latest). The images are built for amd64 (Intel and AMD); on Apple Silicon Docker runs them through emulation, or you can build natively with `docker compose up --build`.
 
 - **Your documents:** drop files into `data/` (it is mounted into the container) or upload them in the UI. Files you copied by hand show as "Not indexed" in the UI: press **Index now**, or run `docker compose exec api vectornote ingest`.
-- **Your data stays here:** `data/` is a folder on your machine, the index lives in the `chroma` volume, and the models in the `ollama` volume. The image never contains your documents (only `src/` and the lock file are copied into the build), and the embedding model is baked in at build time, so the API container runs with `HF_HUB_OFFLINE=1`.
+- **Your data stays here:** `data/` is a folder on your machine, the index lives in the `chroma` volume, your saved chats in the `chats` volume, and the models in the `ollama` volume. The image never contains your documents (only `src/` and the lock file are copied into the build), and the embedding model is baked in at build time, so the API container runs with `HF_HUB_OFFLINE=1`.
 - **Ports:** the UI is on 3000 and the API (with docs at `/docs`) on 8000, both bound to `127.0.0.1` so only your machine can reach them. To open the UI to your network, change its `ports:` entry in `docker-compose.yml` and add the address you will type in the browser to `VECTORNOTE_ALLOWED_HOSTS` (for example `localhost,127.0.0.1,192.168.1.20`). There is no login, so anyone on that network can then read and change your documents.
 - **Another model:** `VECTORNOTE_LLM_MODEL=qwen2.5:3b docker compose up -d` pulls and uses it. The other settings of [Configuration](#configuration) work the same way.
 - **GPU:** with an NVIDIA GPU and the NVIDIA Container Toolkit, uncomment the `deploy:` block of the `ollama` service. On macOS, Docker cannot use the GPU, so answers are slow; run Ollama natively and follow the quick start above instead.
-- **Start over:** `docker compose down` stops everything and keeps your data; add `-v` to also delete the index and the downloaded models.
+- **Start over:** `docker compose down` stops everything and keeps your data; add `-v` to also delete the index, your saved chats and the downloaded models.
 - **Permission denied on `data/`:** the API runs as user 1000. If yours is different, run `sudo chown -R 1000 data`.
 
 Needs Docker 23 or newer with the Compose plugin (Docker Desktop has both). If `docker build` says "the --mount option requires BuildKit", install the buildx plugin (`sudo apt install docker-buildx-plugin`), or build through Compose with `docker compose build`.
@@ -155,6 +158,10 @@ Ollama must be running for answers (`ollama serve`, and `ollama pull llama3.2:3b
 The React UI talks to the API and works on desktop and phone-sized screens. More detail in [web/README.md](web/README.md).
 
 - **Chat:** answers stream in word by word, with a Stop button; follow-up questions work because the last messages are sent along, and the rewritten question is shown. A "Follow answer" button appears when you scroll up while an answer is being written.
+- **Formatting:** answers can contain lists, tables, code and LaTeX formulas. Images in an answer are never loaded, because that would contact another server.
+- **Saved chats:** conversations are saved on your machine and listed in the sidebar, a refresh reopens the current one, and the download button exports it as Markdown.
+- **Search:** switch from Ask to Search to see the matching passages at once, without waiting for the model.
+- **Model:** pick any installed Ollama model; the choice is remembered in your browser. Ollama's cloud models are not offered, since they would send your passages away. If Ollama is not running, the UI says so.
 - **Citations:** the `[1]` markers are buttons that open the sources, scroll to the passage and highlight it. Each answer and each passage has a copy button.
 - **Documents:** upload several files at once with per-file progress, remove a file and its passages, index files that were copied into `data/` by hand, and untick a document to leave it out of the search.
 - **States:** an empty index explains how to add a document, failed answers have a "Try again" button, and "I couldn't find it" replies are styled as refusals.
@@ -184,8 +191,12 @@ The React UI talks to the API and works on desktop and phone-sized screens. More
 | `POST` | `/documents/index` | done: index new and changed files in `data/`; returns `{filename, status, chunks_added, error}` per file |
 | `DELETE` | `/documents/{name}` | done: remove the file from `data/` and its chunks from the index (404 if unknown); `name` can include a folder |
 | `POST` | `/ingest` | done: upload a file and index it (413 above `VECTORNOTE_MAX_UPLOAD_MB`, 415 for unsupported types, 422 for unreadable files and files without text, such as scans) |
-| `POST` | `/ask` | done: `{question, top_k?, sources?, mode?, history?}` where `history` is the earlier messages `[{role: "user"\|"assistant", content}]` (the server keeps no conversation state; the client sends it each time). Returns `{answer, answered, standalone_question, cited, sources[]}`; 503 if Ollama is down, the connection drops, the model is missing, or the index was built with another embedding model. `sources` limits the search to those files: leave it out to search everything, while an empty list finds nothing |
+| `POST` | `/ask` | done: `{question, top_k?, sources?, mode?, history?, model?}` where `model` is another installed Ollama model and `history` is the earlier messages `[{role: "user"\|"assistant", content}]` (the client sends it each time; saved chats are not used for answers). Returns `{answer, answered, standalone_question, cited, sources[]}`; 503 if Ollama is down, the connection drops, the model is missing, or the index was built with another embedding model. `sources` limits the search to those files: leave it out to search everything, while an empty list finds nothing |
 | `POST` | `/ask/stream` | done: same request as `/ask`, answered as Server-Sent Events: a `query` event (`{"question"}`) when a follow-up was rewritten, many `token` events (`{"text"}`), then `done` (same JSON as `/ask`), or `error` (`{"detail"}`) if the model fails midway. Closing the connection stops the model. |
+| `POST` | `/search` | done: `{query, top_k?, sources?, mode?}`, returns the best passages `[{number, source, page, text, score}]` without calling the model |
+| `GET` | `/models` | done: `{default, installed[], problem}`; `problem` says why Ollama cannot be used, or is null |
+| `GET` | `/chats` | done: saved conversations, newest first |
+| `GET` `PUT` `DELETE` | `/chats/{id}` | done: read, save (`{title, messages}`) or delete one conversation; the client chooses the ID |
 
 ## Configuration
 
@@ -196,11 +207,12 @@ Set these as environment variables. A `.env` file is not loaded automatically ye
 | `VECTORNOTE_DATA_DIR` | `data` | Folder with your documents |
 | `VECTORNOTE_CHROMA_DIR` | `chroma_db` | Where the index is stored |
 | `VECTORNOTE_EMBEDDING_MODEL` | `sentence-transformers/all-MiniLM-L6-v2` | Embedding model. `hashing` selects a tiny dependency-free embedder for tests and offline smoke runs (word matching only, no semantics). |
+| `VECTORNOTE_CHATS_DIR` | `chats` | Where the web UI's conversations are saved (one SQLite file) |
 | `VECTORNOTE_RETRIEVAL_MODE` | `hybrid` | Default search mode: `vector`, `bm25` or `hybrid` |
 | `VECTORNOTE_MIN_RELEVANCE` | `0.35` | Minimum cosine similarity for a passage to be used in an answer (chosen from the threshold table of `eval run`, see [Evaluation](#evaluation)) |
 | `VECTORNOTE_CHUNK_SIZE` | `800` | Target chunk size in characters. Run `vectornote ingest` after changing it |
 | `VECTORNOTE_CHUNK_OVERLAP` | `100` | Characters shared by neighbouring chunks |
-| `VECTORNOTE_LLM_MODEL` | `llama3.2:3b` | Ollama model used for answers |
+| `VECTORNOTE_LLM_MODEL` | `llama3.2:3b` | Ollama model used for answers, unless another one is picked in the UI |
 | `VECTORNOTE_OLLAMA_URL` | `http://localhost:11434` | Ollama server |
 | `VECTORNOTE_CORS_ORIGINS` | `http://localhost:3000` | Allowed browser origins, comma separated |
 | `VECTORNOTE_ALLOWED_HOSTS` | `localhost,127.0.0.1,::1` | Host names (without port) the API answers to, comma separated; anything else gets a 403. `*` switches the check off |
@@ -301,7 +313,8 @@ The raw output is in [eval/results/](eval/results/): `chunks-400.md`, `chunks-80
 
 ## Privacy
 
-- Documents, embeddings and the index stay on your machine. `data/` and `chroma_db/` are git-ignored.
+- Documents, embeddings, the index and your saved chats stay on your machine. `data/`, `chroma_db/` and `chats/` are git-ignored.
+- Chats in the web UI are saved automatically, unencrypted, in `chats/chats.db`. Delete one in the sidebar, or the folder to remove them all. The command line saves nothing.
 - ChromaDB telemetry is switched off.
 - The only network access is the one-time model download.
 
@@ -333,6 +346,7 @@ Work happens on short-lived branches with Conventional Commits (`feat(ingest): .
 src/vectornote/
   config.py       settings (environment variables)
   models.py       Page, Document, Chunk, SearchResult
+  chats.py        saved conversations (SQLite)
   service.py      RagService: the only entry point the API and CLI use
   cli.py          command-line interface
   api/            FastAPI app, routes, schemas

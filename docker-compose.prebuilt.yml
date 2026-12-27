@@ -59,6 +59,7 @@ services:
     volumes:
       - ./data:/data        # your documents; add files here, or upload them in the UI
       - chroma:/chroma      # the index
+      - chats:/chats        # saved conversations
     ports:
       - "127.0.0.1:8000:8000"   # API and its docs at /docs; only reachable from this machine
     restart: unless-stopped
@@ -75,3 +76,4 @@ services:
 volumes:
   ollama:
   chroma:
+  chats:
