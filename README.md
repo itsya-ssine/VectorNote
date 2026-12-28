@@ -208,6 +208,7 @@ The React UI talks to the API and works on desktop and phone-sized screens. More
 | `GET` `PUT` `DELETE` | `/chats/{id}` | done: read, save (`{title, messages}`) or delete one conversation; the client chooses the ID |
 | `GET` | `/cards` | done: saved flashcards; `?status=draft\|approved\|rejected` and `?course=` filter them. `check_numbers` marks formulas and large numbers |
 | `GET` | `/cards/due` | done: the approved cards to review now (`?course=`): those that are due, then up to 20 new ones per day |
+| `POST` `GET` `DELETE` | `/cards/generate` | done: draft cards in the background (`{count?, sources?, model?}`, 409 during another run), follow the progress (`{state, wanted, made, passages, rejected, model, missing_model, error, ...}`, or null), or stop after the current passage. Cards are saved as they are made; closing the API ends the run. Chat answers are slower meanwhile |
 | `PATCH` `DELETE` | `/cards/{id}` | done: approve, reject or correct a card (`{status?, question?, answer?}`), or delete it with its history. The question of a rejected card is not drafted again |
 | `POST` | `/cards/{id}/review` | done: `{rating}` from 1 (again) to 4 (easy); FSRS sets the next `due`. 409 unless the card is approved |
 

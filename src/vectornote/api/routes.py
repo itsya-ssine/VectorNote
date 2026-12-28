@@ -19,6 +19,7 @@ from vectornote.api.schemas import (
     CardInfo,
     DeleteResponse,
     DocumentInfo,
+    GenerateCardsRequest,
     HealthResponse,
     IndexedFile,
     IngestResponse,
@@ -34,6 +35,8 @@ from vectornote.api.schemas import (
 )
 from vectornote.api.limits import too_large_detail
 from vectornote.cards import (
+    AlreadyRunningError,
+    CardRun,
     CardStatus,
     CardStore,
     NotApprovedError,
@@ -231,6 +234,33 @@ def list_cards(
 def list_due_cards(cards: CardsDep, course: str | None = None) -> list[CardInfo]:
     """The approved cards to review now, including a limited number of new ones per day."""
     return [_card_info(card) for card in cards.due(course)]
+
+
+@router.post("/cards/generate", response_model=CardRun, status_code=202)
+def generate_cards(body: GenerateCardsRequest, service: ServiceDep) -> CardRun:
+    """Start drafting cards in the background. They are saved as drafts, one passage at a time."""
+    try:
+        return service.start_cards(body.count, body.sources, body.model)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except AlreadyRunningError as exc:
+        detail = "Cards are being made already. Wait for them, or stop that first."
+        raise HTTPException(status_code=409, detail=detail) from exc
+    except OllamaError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.get("/cards/generate", response_model=CardRun | None)
+def get_card_run(service: ServiceDep) -> CardRun | None:
+    """The progress of the current or last run; null if there was none since the API started."""
+    return service.card_jobs.current()
+
+
+# Before `/cards/{card_id}`, which would take "generate" for an ID.
+@router.delete("/cards/generate", response_model=CardRun | None)
+def stop_card_run(service: ServiceDep) -> CardRun | None:
+    """Stop once the model is done with the current passage. The cards made so far are kept."""
+    return service.card_jobs.stop()
 
 
 @router.patch("/cards/{card_id}", response_model=CardInfo)

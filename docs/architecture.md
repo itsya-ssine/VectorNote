@@ -105,6 +105,7 @@ replace an existing file once they ingest successfully.
 | GET | `/models` | done (installed Ollama models) |
 | GET, PUT, DELETE | `/chats`, `/chats/{id}` | done (saved conversations) |
 | GET | `/cards`, `/cards/due` | done (flashcards, and those to review now) |
+| POST, GET, DELETE | `/cards/generate` | done (start, follow or stop drafting) |
 | PATCH, DELETE | `/cards/{id}` | done (approve, reject, correct) |
 | POST | `/cards/{id}/review` | done (rating in, next date out) |
 | POST | `/ask` | done |
@@ -141,6 +142,9 @@ one SQLite file, as drafts until a person approves them. Only approved cards are
 `fsrs` package computes the next date from the card's state, which is saved with it, and every
 review is kept as a row, so the schedule can be recomputed later. Rejected cards stay in the file so
 that their questions are not drafted again. Moving a document keeps its cards; deleting it does too.
+
+`cards/jobs.py` drafts cards in a thread of the API, one run at a time, and saves them passage by
+passage. The progress is only in memory, so a restart ends the run and keeps its cards.
 
 ## Retrieval
 
