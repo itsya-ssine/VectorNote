@@ -4,7 +4,7 @@ Overview:
 
 ```mermaid
 flowchart LR
-    UI["React UI (web/)<br/>live mode, or canned demo"] --> API["FastAPI<br/>/ingest /documents /files /ask /ask/stream"]
+    UI["React UI (web/)<br/>live mode, or canned demo"] --> API["FastAPI<br/>/ingest /documents /files /ask /ask/stream /cards"]
     CLI["CLI<br/>ingest, search, ask, chat"] --> SVC["RagService"]
     API --> SVC
     SVC --> ING["Ingestion<br/>load, clean, chunk"]
