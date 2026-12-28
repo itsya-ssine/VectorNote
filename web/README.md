@@ -22,6 +22,10 @@ Two modes, one codebase:
   Raw HTML is not interpreted and images are not loaded.
 - **Saved chats** (`lib/useChats.ts`): saved through `/chats` after each question and each reply. The demo
   keeps them in the page only.
+- **File viewer** (`components/FileViewer.tsx`, `PdfView.tsx`, `TextView.tsx`): loaded when a source is
+  opened. `vite.config.ts` copies the fonts and decoders of pdf.js to `/pdfjs/`, so it works offline. The
+  demo has no files and leaves all of it out.
+- **Courses** (`lib/courses.ts`): grouping, and which files a question searches.
 - **Ask or Search:** Search lists passages from `/search`. Those messages are not sent to the model later.
 - **Model** (`lib/useModels.ts`): the list comes from `GET /models` and is refreshed when the window gets focus.
 - **Copy:** each answer has a Copy button that copies the text followed by its list of sources
