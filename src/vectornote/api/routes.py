@@ -12,10 +12,11 @@ from fastapi.responses import FileResponse, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
 from vectornote import __version__
-from vectornote.api.deps import get_chats, get_service, get_settings
+from vectornote.api.deps import get_cards, get_chats, get_service, get_settings
 from vectornote.api.schemas import (
     AskRequest,
     AskResponse,
+    CardInfo,
     DeleteResponse,
     DocumentInfo,
     HealthResponse,
@@ -24,12 +25,21 @@ from vectornote.api.schemas import (
     ModelsResponse,
     MoveRequest,
     MoveResponse,
+    ReviewRequest,
     SaveChatRequest,
     SearchHit,
     SearchRequest,
     SourceRef,
+    UpdateCardRequest,
 )
 from vectornote.api.limits import too_large_detail
+from vectornote.cards import (
+    CardStatus,
+    CardStore,
+    NotApprovedError,
+    SavedCard,
+    has_fragile_numbers,
+)
 from vectornote.chats import ChatStore, ChatSummary, SavedChat
 from vectornote.config import Settings
 from vectornote.generation import OllamaClient, OllamaError
@@ -42,6 +52,8 @@ router = APIRouter()
 SettingsDep = Annotated[Settings, Depends(get_settings)]
 ServiceDep = Annotated[RagService, Depends(get_service)]
 ChatsDep = Annotated[ChatStore, Depends(get_chats)]
+CardsDep = Annotated[CardStore, Depends(get_cards)]
+CardId = Annotated[int, Path(ge=1, le=2**63 - 1)]
 ChatId = Annotated[str, Path(pattern=r"^[A-Za-z0-9-]{1,64}$")]
 
 
@@ -199,6 +211,49 @@ def save_chat(chat_id: ChatId, body: SaveChatRequest, chats: ChatsDep) -> ChatSu
 def delete_chat(chat_id: ChatId, chats: ChatsDep) -> None:
     if not chats.delete(chat_id):
         raise HTTPException(status_code=404, detail="This conversation no longer exists.")
+
+
+def _card_info(card: SavedCard | None) -> CardInfo:
+    if card is None:
+        raise HTTPException(status_code=404, detail="This card no longer exists.")
+    return CardInfo(**card.model_dump(), check_numbers=has_fragile_numbers(card))
+
+
+@router.get("/cards", response_model=list[CardInfo])
+def list_cards(
+    cards: CardsDep, status: CardStatus | None = None, course: str | None = None
+) -> list[CardInfo]:
+    """Saved flashcards, the oldest first. `status=draft` are those waiting for approval."""
+    return [_card_info(card) for card in cards.list(status, course)]
+
+
+@router.get("/cards/due", response_model=list[CardInfo])
+def list_due_cards(cards: CardsDep, course: str | None = None) -> list[CardInfo]:
+    """The approved cards to review now, including a limited number of new ones per day."""
+    return [_card_info(card) for card in cards.due(course)]
+
+
+@router.patch("/cards/{card_id}", response_model=CardInfo)
+def update_card(card_id: CardId, body: UpdateCardRequest, cards: CardsDep) -> CardInfo:
+    """Approve, reject or correct a card."""
+    return _card_info(cards.update(card_id, body.status, body.question, body.answer))
+
+
+@router.post("/cards/{card_id}/review", response_model=CardInfo)
+def review_card(card_id: CardId, body: ReviewRequest, cards: CardsDep) -> CardInfo:
+    """Record how well a card was remembered; `due` says when it comes back."""
+    try:
+        return _card_info(cards.review(card_id, body.rating))
+    except NotApprovedError as exc:
+        detail = "Approve this card before you review it."
+        raise HTTPException(status_code=409, detail=detail) from exc
+
+
+@router.delete("/cards/{card_id}", status_code=204)
+def delete_card(card_id: CardId, cards: CardsDep) -> None:
+    """Remove a card and its history. Reject it instead to never see the question again."""
+    if not cards.delete(card_id):
+        raise HTTPException(status_code=404, detail="This card no longer exists.")
 
 
 def _response(result: AskResult) -> AskResponse:

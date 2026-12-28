@@ -131,11 +131,11 @@ docker compose -f docker-compose.prebuilt.yml up
 `VECTORNOTE_VERSION=1.2.0` pins a release (the default is the latest). The images are built for amd64 (Intel and AMD); on Apple Silicon Docker runs them through emulation, or you can build natively with `docker compose up --build`.
 
 - **Your documents:** drop files into `data/` (it is mounted into the container) or upload them in the UI. Files you copied by hand show as "Not indexed" in the UI: press **Index now**, or run `docker compose exec api vectornote ingest`.
-- **Your data stays here:** `data/` is a folder on your machine, the index lives in the `chroma` volume, your saved chats in the `chats` volume, and the models in the `ollama` volume. The image never contains your documents (only `src/` and the lock file are copied into the build), and the embedding model is baked in at build time, so the API container runs with `HF_HUB_OFFLINE=1`.
+- **Your data stays here:** `data/` is a folder on your machine, the index lives in the `chroma` volume, your saved chats in the `chats` volume, your flashcards in the `cards` volume, and the models in the `ollama` volume. The image never contains your documents (only `src/` and the lock file are copied into the build), and the embedding model is baked in at build time, so the API container runs with `HF_HUB_OFFLINE=1`.
 - **Ports:** the UI is on 3000 and the API (with docs at `/docs`) on 8000, both bound to `127.0.0.1` so only your machine can reach them. To open the UI to your network, change its `ports:` entry in `docker-compose.yml` and add the address you will type in the browser to `VECTORNOTE_ALLOWED_HOSTS` (for example `localhost,127.0.0.1,192.168.1.20`). There is no login, so anyone on that network can then read and change your documents.
 - **Another model:** `VECTORNOTE_LLM_MODEL=qwen2.5:3b docker compose up -d` pulls and uses it. The other settings of [Configuration](#configuration) work the same way.
 - **GPU:** with an NVIDIA GPU and the NVIDIA Container Toolkit, uncomment the `deploy:` block of the `ollama` service. On macOS, Docker cannot use the GPU, so answers are slow; run Ollama natively and follow the quick start above instead.
-- **Start over:** `docker compose down` stops everything and keeps your data; add `-v` to also delete the index, your saved chats and the downloaded models.
+- **Start over:** `docker compose down` stops everything and keeps your data; add `-v` to also delete the index, your saved chats, your flashcards and the downloaded models.
 - **Permission denied on `data/`:** the API runs as user 1000. If yours is different, run `sudo chown -R 1000 data`.
 
 Needs Docker 23 or newer with the Compose plugin (Docker Desktop has both). If `docker build` says "the --mount option requires BuildKit", install the buildx plugin (`sudo apt install docker-buildx-plugin`), or build through Compose with `docker compose build`.
@@ -181,7 +181,7 @@ The React UI talks to the API and works on desktop and phone-sized screens. More
 | `vectornote ingest [paths...] [--force] [--prune]` | Index files or folders (default: `data/`). Unchanged files are skipped, unless the chunk settings changed; `--force` re-indexes them anyway. `--prune` removes files that left `data/` from the index. |
 | `vectornote search "<question>" [-k N] [--mode vector\|bm25\|hybrid] [--source FILE] [--course NAME] [--min-score X] [--full]` | Show the most relevant passages with score, file and page. `--source` and `--course` (a folder in `data/`) can be repeated and combined. `--min-score` is a minimum cosine similarity (vector and hybrid modes). In hybrid mode each result also shows its cosine and BM25 scores. |
 | `vectornote chat [-k N] [--mode ...] [--source FILE] [--course NAME]` | Interactive conversation with your documents. Follow-ups such as "explain that more" are rewritten into standalone questions first, and the rewrite is shown as `(searching for: ...)`. `/reset` forgets the conversation, `/exit` quits. Needs Ollama. |
-| `vectornote cards generate [-n N] [--source FILE] [--course NAME] [--model NAME] [--seed N] [-o FILE] [--force]` | Draft flashcards from your documents into `cards.jsonl`, each with the sentence and page it is based on. Cards whose quote is not in the passage are dropped, but read the rest before you learn them. Slow: about 90 seconds per card with `qwen2.5:7b` on a CPU. Needs Ollama. |
+| `vectornote cards generate [-n N] [--source FILE] [--course NAME] [--model NAME] [--seed N] [-o FILE] [--force]` | Draft flashcards from your documents and save them as drafts (`-o` writes a JSONL file instead), each with the sentence and page it is based on. Cards whose quote is not in the passage are dropped, but read the rest before you learn them. Slow: about 90 seconds per card with `qwen2.5:7b` on a CPU. Needs Ollama. |
 | `vectornote eval scaffold [-n N] [--suggest] [-o FILE]` | Draft an evaluation question file whose `expected` pages are real pages of your documents. You write the questions; `--suggest` lets the local model propose some for you to review. See [eval/README.md](eval/README.md). |
 | `vectornote eval check [FILE]` | Validate `eval/questions.jsonl` against the index: missing pages, placeholders, unanswerable questions, questions copied from the slides, balance across files. |
 | `vectornote eval run [FILE] [-k N] [--mode ...] [--rewrite] [--answers] [--judge] [--format text\|markdown] [-o FILE]` | Measure the question set: hit rate@k, MRR and search latency for vector, BM25 and hybrid, a table for tuning the relevance threshold, and with `--answers` (needs Ollama) the answer rate, correct refusals, citation correctness and keyword coverage (`--judge` adds a model's faithfulness check). Refuses to run while `eval check` reports errors. See [eval/README.md](eval/README.md). |
@@ -206,6 +206,10 @@ The React UI talks to the API and works on desktop and phone-sized screens. More
 | `GET` | `/models` | done: `{default, installed[], problem}`; `problem` says why Ollama cannot be used, or is null |
 | `GET` | `/chats` | done: saved conversations, newest first |
 | `GET` `PUT` `DELETE` | `/chats/{id}` | done: read, save (`{title, messages}`) or delete one conversation; the client chooses the ID |
+| `GET` | `/cards` | done: saved flashcards; `?status=draft\|approved\|rejected` and `?course=` filter them. `check_numbers` marks formulas and large numbers |
+| `GET` | `/cards/due` | done: the approved cards to review now (`?course=`): those that are due, then up to 20 new ones per day |
+| `PATCH` `DELETE` | `/cards/{id}` | done: approve, reject or correct a card (`{status?, question?, answer?}`), or delete it with its history. The question of a rejected card is not drafted again |
+| `POST` | `/cards/{id}/review` | done: `{rating}` from 1 (again) to 4 (easy); FSRS sets the next `due`. 409 unless the card is approved |
 
 ## Configuration
 
@@ -217,6 +221,7 @@ Set these as environment variables. A `.env` file is not loaded automatically ye
 | `VECTORNOTE_CHROMA_DIR` | `chroma_db` | Where the index is stored |
 | `VECTORNOTE_EMBEDDING_MODEL` | `sentence-transformers/all-MiniLM-L6-v2` | Embedding model. `hashing` selects a tiny dependency-free embedder for tests and offline smoke runs (word matching only, no semantics). |
 | `VECTORNOTE_CHATS_DIR` | `chats` | Where the web UI's conversations are saved (one SQLite file) |
+| `VECTORNOTE_CARDS_DIR` | `cards` | Where flashcards and their review history are saved (one SQLite file) |
 | `VECTORNOTE_RETRIEVAL_MODE` | `hybrid` | Default search mode: `vector`, `bm25` or `hybrid` |
 | `VECTORNOTE_MIN_RELEVANCE` | `0.35` | Minimum cosine similarity for a passage to be used in an answer (chosen from the threshold table of `eval run`, see [Evaluation](#evaluation)) |
 | `VECTORNOTE_CHUNK_SIZE` | `800` | Target chunk size in characters. Run `vectornote ingest` after changing it |
@@ -325,7 +330,7 @@ The raw output is in [eval/results/](eval/results/): `chunks-400.md`, `chunks-80
 
 ## Privacy
 
-- Documents, embeddings, the index and your saved chats stay on your machine. `data/`, `chroma_db/` and `chats/` are git-ignored.
+- Documents, embeddings, the index and your saved chats and flashcards stay on your machine. `data/`, `chroma_db/`, `chats/` and `cards/` are git-ignored.
 - Chats in the web UI are saved automatically, unencrypted, in `chats/chats.db`. Delete one in the sidebar, or the folder to remove them all. The command line saves nothing.
 - ChromaDB telemetry is switched off.
 - The only network access is the one-time model download.
@@ -365,7 +370,7 @@ src/vectornote/
   api/            FastAPI app, routes, schemas
   ingestion/      loaders, cleaning, chunking
   embeddings/     sentence-transformers encoder, hashing embedder, factory
-  cards/          drafting and checking flashcards
+  cards/          drafting, checking and saving flashcards, review schedule (FSRS)
   store/          ChromaDB persistence
   retrieval/      vector search, BM25, rank fusion (hybrid)
   generation/     Ollama client, prompts, citation parsing, query rewriting

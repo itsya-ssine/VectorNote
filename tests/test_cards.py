@@ -10,7 +10,7 @@ import httpx
 import pytest
 
 from tests.fakes import FakeLLM
-from vectornote.cards import CardDraft, CardGenerator, has_fragile_numbers, spread
+from vectornote.cards import CardDraft, CardGenerator, CardStore, has_fragile_numbers, spread
 from vectornote.cards.generate import SCHEMA, check
 from vectornote.cli import main
 from vectornote.config import Settings
@@ -125,6 +125,8 @@ def test_passages_cover_files_and_pages_early() -> None:
     pages = [c.page for c in order if c.source == "a.pdf"]
     assert sorted(pages[:10]) == list(range(1, 11)) and pages[:10] != list(range(1, 11))
     assert order != spread(chunks, seed=2)
+    last = spread(chunks, seed=1, used={("a.pdf", 1)})[-3:]
+    assert {(c.source, c.page) for c in last} == {("a.pdf", 1)}
 
 
 @pytest.mark.parametrize(
@@ -165,11 +167,22 @@ def test_generate_saves_the_cards(llm: FakeLLM, capsys: pytest.CaptureFixture[st
     assert main(command) == 0
     out = capsys.readouterr().out
     assert "1. What does a mutex guarantee?" in out and "(Systems/os.md, p. 1)" in out
-    assert "1 card saved to cards.jsonl" in out and "quote not found" in out
+    assert "1 card saved as drafts" in out and "quote not found" in out
     assert llm.models == ["big"]
-    (line,) = Path("cards.jsonl").read_text().splitlines()
-    assert json.loads(line)["source"] == "Systems/os.md"
+    (card,) = CardStore(Path("cards")).list()
+    assert (card.status, card.source) == ("draft", "Systems/os.md")
 
+    assert main(command) == 1  # the only question there is has a card already
+    assert "duplicate" in capsys.readouterr().out
+    assert len(CardStore(Path("cards")).list()) == 1
+
+
+def test_generate_can_write_a_file_instead(llm: FakeLLM) -> None:
+    command = ["cards", "generate", "-n", "1", "-o", "cards.jsonl"]
+    assert main(command) == 0
+    (line,) = Path("cards.jsonl").read_text().splitlines()
+    assert json.loads(line)["question"] == "What does a mutex guarantee?"
+    assert CardStore(Path("cards")).list() == []
     assert main(command) == 2  # never overwrites by itself
     assert main([*command, "--force"]) == 0
 
@@ -177,7 +190,7 @@ def test_generate_saves_the_cards(llm: FakeLLM, capsys: pytest.CaptureFixture[st
 def test_the_recommended_model_is_used_when_installed(
     llm: FakeLLM, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    command = ["cards", "generate", "-n", "1", "--force"]
+    command = ["cards", "generate", "-n", "1", "-o", "x.jsonl", "--force"]
     assert main(command) == 0
     assert "not installed" not in capsys.readouterr().out
     llm.installed = ["llama3.2:3b"]

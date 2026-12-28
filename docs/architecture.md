@@ -104,6 +104,9 @@ replace an existing file once they ingest successfully.
 | POST | `/search` | done (passages only, no model) |
 | GET | `/models` | done (installed Ollama models) |
 | GET, PUT, DELETE | `/chats`, `/chats/{id}` | done (saved conversations) |
+| GET | `/cards`, `/cards/due` | done (flashcards, and those to review now) |
+| PATCH, DELETE | `/cards/{id}` | done (approve, reject, correct) |
+| POST | `/cards/{id}/review` | done (rating in, next date out) |
 | POST | `/ask` | done |
 | POST | `/ask/stream` | done (Server-Sent Events) |
 
@@ -130,6 +133,14 @@ passage, then for its lines one by one, and gives up when it finds less than hal
 rebuilding the index does not delete them. The client chooses the ID and sends the whole
 conversation with `PUT` when a question is asked and when its reply ends. Answering does not read
 this store: `/ask` still gets the recent messages as `history`.
+
+## Flashcards
+
+`cards/generate.py` drafts cards and drops those it cannot trust. `cards/store.py` keeps the rest in
+one SQLite file, as drafts until a person approves them. Only approved cards are reviewed. The
+`fsrs` package computes the next date from the card's state, which is saved with it, and every
+review is kept as a row, so the schedule can be recomputed later. Rejected cards stay in the file so
+that their questions are not drafted again. Moving a document keeps its cards; deleting it does too.
 
 ## Retrieval
 

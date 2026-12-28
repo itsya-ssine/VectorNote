@@ -6,6 +6,7 @@ import argparse
 import sys
 from collections import Counter
 from collections.abc import Iterator, Sequence
+from contextlib import nullcontext
 from pathlib import Path
 
 from vectornote import __version__
@@ -128,7 +129,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     generate.add_argument("--seed", type=int, default=42, help="same seed, same passages")
     generate.add_argument(
-        "-o", "--output", type=Path, default=Path("cards.jsonl"), help="where to save the cards"
+        "-o", "--output", type=Path, default=None, help="write to this file, do not save them"
     )
     generate.add_argument("--force", action="store_true", help="overwrite the output file")
     chat = sub.add_parser("chat", help="Talk to your documents; follow-up questions work.")
@@ -440,11 +441,11 @@ def _chat(
 
 
 def _cards_generate(args: argparse.Namespace) -> int:
-    output: Path = args.output
+    output: Path | None = args.output
     if args.count < 1:
         print("error: --count must be at least 1", file=sys.stderr)
         return 2
-    if output.exists() and not args.force:
+    if output and output.exists() and not args.force:
         print(f"error: {output} already exists (use --force to overwrite)", file=sys.stderr)
         return 2
     service = RagService(Settings())
@@ -465,16 +466,20 @@ def _cards_generate(args: argparse.Namespace) -> int:
         )
     made, stopped = 0, False
     rejected: Counter[str] = Counter()
-    output.parent.mkdir(parents=True, exist_ok=True)
+    if output:
+        output.parent.mkdir(parents=True, exist_ok=True)
     # Saved one by one: this takes a while, and Ctrl-C keeps what is there.
-    with output.open("w", encoding="utf-8") as file:
+    with output.open("w", encoding="utf-8") if output else nullcontext() as file:
         try:
             for outcome in service.draft_cards(args.count, sources, model, args.seed):
                 rejected.update(reason for _, reason in outcome.rejected)
+                if file is None:
+                    service.cards.add(outcome.cards)
                 for card in outcome.cards:
                     made += 1
-                    file.write(card.model_dump_json() + "\n")
-                    file.flush()
+                    if file:
+                        file.write(card.model_dump_json() + "\n")
+                        file.flush()
                     print(f"{made}. {card.question}\n   {card.answer}")
                     print(f"   ({card.source}, p. {card.page})")
                     if has_fragile_numbers(card):
@@ -482,7 +487,8 @@ def _cards_generate(args: argparse.Namespace) -> int:
         except KeyboardInterrupt:
             stopped = True
             print("\nStopped.")
-    print(f"\n{_plural(made, 'card')} saved to {output}. Check them before you learn them.")
+    where = f"written to {output}" if output else "saved as drafts"
+    print(f"\n{_plural(made, 'card')} {where}. Check them before you learn them.")
     if rejected:
         print(f"Left out: {_format_counts(rejected)}")
     if made < args.count and not stopped:

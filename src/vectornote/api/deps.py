@@ -7,6 +7,7 @@ from typing import Annotated
 
 from fastapi import Depends
 
+from vectornote.cards import CardStore
 from vectornote.chats import ChatStore
 from vectornote.config import Settings
 from vectornote.service import RagService
@@ -25,6 +26,10 @@ def _service_for(settings: Settings) -> RagService:
 
 def get_chats(settings: Annotated[Settings, Depends(get_settings)]) -> ChatStore:
     return ChatStore(settings.chats_dir)
+
+
+def get_cards(settings: Annotated[Settings, Depends(get_settings)]) -> CardStore:
+    return CardStore(settings.cards_dir)
 
 
 def get_service(settings: Annotated[Settings, Depends(get_settings)]) -> RagService:

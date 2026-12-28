@@ -10,7 +10,7 @@ from __future__ import annotations
 import random
 import re
 import unicodedata
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -103,11 +103,13 @@ class Outcome:
     rejected: list[tuple[CardDraft, Rejection]] = field(default_factory=list)
 
 
-def spread(chunks: Sequence[Chunk], seed: int = 42) -> list[Chunk]:
+def spread(
+    chunks: Sequence[Chunk], seed: int = 42, used: Collection[tuple[str, int]] = ()
+) -> list[Chunk]:
     """The usable passages in an order that covers the documents early.
 
     Files take turns, and a page only comes back once every page of its file had a turn. The
-    same seed gives the same order.
+    same seed gives the same order. The pages in `used`, which have cards already, come last.
     """
     rng = random.Random(seed)
     pages: dict[str, dict[int, list[Chunk]]] = {}
@@ -122,7 +124,8 @@ def spread(chunks: Sequence[Chunk], seed: int = 42) -> list[Chunk]:
             rounds.extend((turn, rng.random(), chunk) for turn, chunk in enumerate(group))
         rounds.sort(key=lambda item: item[:2])
         ranked.extend((rank, source, chunk) for rank, (_, _, chunk) in enumerate(rounds))
-    return [chunk for _, _, chunk in sorted(ranked, key=lambda item: item[:2])]
+    ordered = [chunk for _, _, chunk in sorted(ranked, key=lambda item: item[:2])]
+    return sorted(ordered, key=lambda chunk: (chunk.source, chunk.page) in used)
 
 
 def build_messages(passage: str) -> list[dict[str, str]]:
