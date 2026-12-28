@@ -42,7 +42,7 @@ Two modes, one codebase:
 - **Documents:** the list comes from `GET /documents`; the × button removes a file and its indexed passages. Files copied into `data/` by hand are marked "Not indexed" until you press "Index now" (`POST /documents/index`).
 - **Search filter:** untick a document to leave it out of the search. Nothing is filtered until you untick one.
 
-In static demo mode the same screens run on canned data, so uploads and deletes only change the list in the page.
+In static demo mode the chat and the sidebar run on canned data, without flashcards and the file viewer, so uploads and deletes only change the list in the page.
 
 ### What the demo knows
 

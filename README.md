@@ -6,9 +6,13 @@
 
 Offline, privacy-first RAG study assistant. Ingest your semester PDFs, slides and notes, then search them locally, with every result tied to the file and page it came from. No cloud API, no cost, and your documents never leave your machine.
 
-**Stack:** Python 3.11+, FastAPI, ChromaDB, sentence-transformers (`all-MiniLM-L6-v2`), Ollama, React + TypeScript (Vite). **[Live demo](https://vector-note.vercel.app/)**: the same UI on canned answers, no install needed (the real thing runs on your machine with your documents).
+**Stack:** Python 3.11+, FastAPI, ChromaDB, sentence-transformers (`all-MiniLM-L6-v2`), Ollama, React + TypeScript (Vite). **[Live demo](https://vector-note.vercel.app/)**: the chat on canned answers, without flashcards, no install needed (the real thing runs on your machine with your documents).
 
-![VectorNote web UI: a cited answer with the source passage highlighted](docs/assets/screenshot.png)
+![Chat: a cited answer, with the page it came from open next to it and the passage highlighted](docs/assets/screenshot.png)
+
+| Study flashcards when they are due | Approve the cards the model drafted |
+|---|---|
+| ![Study: a flashcard with its answer, the page it is based on, and four ratings](docs/assets/screenshot-study.png) | ![Drafts: flashcards waiting to be approved, edited or rejected](docs/assets/screenshot-drafts.png) |
 
 **Results at a glance** (46-question evaluation set, details in [Evaluation](#evaluation)):
 
@@ -18,7 +22,7 @@ Offline, privacy-first RAG study assistant. Ingest your semester PDFs, slides an
 
 ## Status
 
-Version 2.0. The full question-answering pipeline works from the command line, the API and a web UI: ingest, hybrid search, and cited answers from a local LLM through Ollama. The evaluation harness, a 46-question evaluation set and the benchmarks (retrieval, chunk sizes, answers) are done (see [Evaluation](#evaluation)), and the web UI is feature complete (see [Web UI](#web-ui)). The public demo is live. What is left are the limits listed under [Limitations](#limitations). See the [roadmap](#roadmap).
+Version 2.0. The full question-answering pipeline works from the command line, the API and a web UI: ingest, hybrid search, and cited answers from a local LLM through Ollama. New in 2.0 are flashcards: the model drafts them from your documents, you approve them, and the web UI brings them back when they are due. The evaluation harness, a 46-question evaluation set and the benchmarks (retrieval, chunk sizes, answers) are done (see [Evaluation](#evaluation)), and the web UI is feature complete (see [Web UI](#web-ui)). The public demo is live. What is left are the limits listed under [Limitations](#limitations). See the [roadmap](#roadmap).
 
 | Works today |
 |---|
@@ -106,7 +110,13 @@ uv run vectornote ask "What are the four conditions for deadlock?"
 
 # 4. Or have a conversation: follow-up questions work
 uv run vectornote chat
+
+# 5. Draft flashcards (about 90 seconds per card on a CPU), then approve and study them in the web UI
+ollama pull qwen2.5:7b                       # about 4.7 GB; without it the small model writes them
+uv run vectornote cards generate -n 5
 ```
+
+Steps 1 to 5 work without the web UI, except approving and studying cards; [start it](#run-the-api-and-the-web-ui) with `make dev`.
 
 **Courses:** a folder in `data/` is a course (`data/networks/lecture-1.pdf`). Add `--course networks` to `search`, `ask` or `chat` to use only its files.
 
@@ -132,6 +142,7 @@ docker compose -f docker-compose.prebuilt.yml up
 `VECTORNOTE_VERSION=2.0.0` pins a release (the default is the latest). The images are built for amd64 (Intel and AMD); on Apple Silicon Docker runs them through emulation, or you can build natively with `docker compose up --build`.
 
 - **Your documents:** drop files into `data/` (it is mounted into the container) or upload them in the UI. Files you copied by hand show as "Not indexed" in the UI: press **Index now**, or run `docker compose exec api vectornote ingest`.
+- **Flashcards:** the model that writes the best cards is not downloaded by itself. Get it once with `docker compose exec ollama ollama pull qwen2.5:7b` (about 4.7 GB); without it the chat model writes them, and you will reject more.
 - **Your data stays here:** `data/` is a folder on your machine, the index lives in the `chroma` volume, your saved chats in the `chats` volume, your flashcards in the `cards` volume, and the models in the `ollama` volume. The image never contains your documents (only `src/` and the lock file are copied into the build), and the embedding model is baked in at build time, so the API container runs with `HF_HUB_OFFLINE=1`.
 - **Ports:** the UI is on 3000 and the API (with docs at `/docs`) on 8000, both bound to `127.0.0.1` so only your machine can reach them. To open the UI to your network, change its `ports:` entry in `docker-compose.yml` and add the address you will type in the browser to `VECTORNOTE_ALLOWED_HOSTS` (for example `localhost,127.0.0.1,192.168.1.20`). There is no login, so anyone on that network can then read and change your documents.
 - **Another model:** `VECTORNOTE_LLM_MODEL=qwen2.5:3b docker compose up -d` pulls and uses it. The other settings of [Configuration](#configuration) work the same way.
@@ -173,7 +184,7 @@ The React UI talks to the API and works on desktop and phone-sized screens. More
 - **Flashcards:** make cards from the ticked documents in the background, approve, edit or reject the drafts with the original page one click away, and study the approved ones when they are due (FSRS schedule). Not in the demo.
 - **Documents:** upload several files at once with per-file progress, remove a file and its passages, index files that were copied into `data/` by hand, and untick a document to leave it out of the search.
 - **States:** an empty index explains how to add a document, failed answers have a "Try again" button, and "I couldn't find it" replies are styled as refusals.
-- **Demo:** the same UI runs as a static site with canned answers (seven topics, follow-ups, refusals) and no backend. It is live at https://vector-note.vercel.app/, built from `web/` and deployed to Vercel; see [web/README.md](web/README.md#deploy-the-demo-to-vercel).
+- **Demo:** the chat also runs as a static site with canned answers (seven topics, follow-ups, refusals) and no backend. It has no flashcards and no file viewer. It is live at https://vector-note.vercel.app/, built from `web/` and deployed to Vercel; see [web/README.md](web/README.md#deploy-the-demo-to-vercel).
 - **Shortcuts:** `/` focuses the question, `Esc` stops the answer (or closes the open file, or the drawer on small screens), `Alt+N` starts a new chat. While studying, `Space` shows the answer and `1` to `4` rate it.
 
 ## Command line
@@ -359,7 +370,7 @@ make dev                       # API and web UI together
 uv run pre-commit install      # run flake8 and mypy on every commit
 ```
 
-**Releasing:** set the new version in `pyproject.toml`, `src/vectornote/__init__.py` and `web/package.json` (a test checks that they agree), run `uv lock`, add a section to [CHANGELOG.md](CHANGELOG.md), merge, then `git tag -a v1.0.1 -m "VectorNote 1.0.1" && git push origin v1.0.1`. The release workflow checks the tag against those versions, publishes the Docker images to `ghcr.io` and creates the GitHub release from the changelog.
+**Releasing:** set the new version in `pyproject.toml`, `src/vectornote/__init__.py` and `web/package.json` (a test checks that they agree), run `uv lock`, add a section to [CHANGELOG.md](CHANGELOG.md), merge, then push the tag as described in [docs/RELEASE.md](docs/RELEASE.md). The release workflow checks the tag against those versions, publishes the Docker images to `ghcr.io` and creates the GitHub release from the changelog.
 
 Work happens on short-lived branches with Conventional Commits (`feat(ingest): ...`), and CI runs the backend and web jobs on every pull request. Details in [docs/architecture.md](docs/architecture.md).
 
@@ -384,7 +395,7 @@ web/              React + TypeScript UI (live mode and static demo mode)
 scripts/          smoke tests for Ollama and the vector store, example corpus generator, chunk-size benchmark
 eval/             evaluation question set, a small public example and the benchmark results
 tests/            pytest suite
-docs/             architecture notes, the detailed task roadmap (ROADMAP.md), the release checklist (RELEASE.md), the screenshot
+docs/             architecture notes, the detailed task roadmap (ROADMAP.md), the release checklist (RELEASE.md), the screenshots
 docker-compose.yml           API, web UI and Ollama in one command
 docker-compose.prebuilt.yml  the same stack from the published images (generated)
 CHANGELOG.md      what changed in each release
