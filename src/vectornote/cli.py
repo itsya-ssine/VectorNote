@@ -107,6 +107,27 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument(
         "-o", "--output", type=Path, default=None, help="save all results and answers as JSON"
     )
+    cards = sub.add_parser("cards", help="Make flashcards from your documents.")
+    cards_sub = cards.add_subparsers(dest="cards_command", required=True)
+    generate = cards_sub.add_parser(
+        "generate", help="Draft flashcards with the model; read them before you learn them."
+    )
+    generate.add_argument("-n", "--count", type=int, default=10, help="number of cards")
+    generate.add_argument(
+        "--source", action="append", dest="sources", help="only use this file (repeatable)"
+    )
+    generate.add_argument(
+        "--course",
+        action="append",
+        dest="courses",
+        help="only use the files of this course, a folder in the data directory (repeatable)",
+    )
+    generate.add_argument("--model", default=None, help="another installed Ollama model")
+    generate.add_argument("--seed", type=int, default=42, help="same seed, same passages")
+    generate.add_argument(
+        "-o", "--output", type=Path, default=Path("cards.jsonl"), help="where to save the cards"
+    )
+    generate.add_argument("--force", action="store_true", help="overwrite the output file")
     chat = sub.add_parser("chat", help="Talk to your documents; follow-up questions work.")
     chat.add_argument("-k", "--top-k", type=int, default=None, help="passages per question")
     chat.add_argument(
@@ -415,6 +436,48 @@ def _chat(
             del history[:-12]  # the rewriter only looks at the latest messages anyway
 
 
+def _cards_generate(args: argparse.Namespace) -> int:
+    output: Path = args.output
+    if args.count < 1:
+        print("error: --count must be at least 1", file=sys.stderr)
+        return 2
+    if output.exists() and not args.force:
+        print(f"error: {output} already exists (use --force to overwrite)", file=sys.stderr)
+        return 2
+    service = RagService(Settings())
+    if service.index_size() == 0:
+        print("The index is empty. Run `vectornote ingest` first.", file=sys.stderr)
+        return 1
+    try:
+        sources = _scope(service, args.sources, args.courses)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    made, stopped = 0, False
+    rejected: Counter[str] = Counter()
+    output.parent.mkdir(parents=True, exist_ok=True)
+    # Saved one by one: this takes a while, and Ctrl-C keeps what is there.
+    with output.open("w", encoding="utf-8") as file:
+        try:
+            for outcome in service.draft_cards(args.count, sources, args.model, args.seed):
+                rejected.update(reason for _, reason in outcome.rejected)
+                for card in outcome.cards:
+                    made += 1
+                    file.write(card.model_dump_json() + "\n")
+                    file.flush()
+                    print(f"{made}. {card.question}\n   {card.answer}")
+                    print(f"   ({card.source}, p. {card.page})")
+        except KeyboardInterrupt:
+            stopped = True
+            print("\nStopped.")
+    print(f"\n{_plural(made, 'card')} saved to {output}. Check them before you learn them.")
+    if rejected:
+        print(f"Left out: {_format_counts(rejected)}")
+    if made < args.count and not stopped:
+        print("There are fewer than you asked for: no suitable passages are left.")
+    return 0 if made else 1
+
+
 def _eval_scaffold(count: int, seed: int, output: Path, suggest: bool, force: bool) -> int:
     service = RagService(Settings())
     if service.index_size() == 0:
@@ -602,6 +665,8 @@ def _run(args: argparse.Namespace) -> int:
         if args.eval_command == "run":
             return _eval_run(args)
         return _eval_check(args.path)
+    if args.command == "cards":
+        return _cards_generate(args)
     if args.command == "chat":
         return _chat(args.top_k, args.sources, args.courses, args.mode)
     if args.command == "ask":

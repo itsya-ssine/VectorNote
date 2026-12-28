@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from vectornote.cards import CardGenerator, Outcome, spread
 from vectornote.config import Settings
 from vectornote.embeddings import Embedder, create_embedder
 from vectornote.ingestion.chunking import chunk_document
@@ -441,6 +442,26 @@ class RagService:
         return self.store.all_chunks()
 
     # ---- question answering ----------------------------------------------
+
+    # ---- flashcards ------------------------------------------------------
+
+    def draft_cards(
+        self,
+        count: int,
+        sources: Sequence[str] | None = None,
+        model: str | None = None,
+        seed: int = 42,
+    ) -> Iterator[Outcome]:
+        """Draft about `count` flashcards, spread over the files and their pages.
+
+        Yields the outcome of one passage at a time, since the model needs a while for each.
+        """
+        chunks = self.indexed_chunks()
+        if sources is not None:
+            wanted = set(sources)
+            chunks = [chunk for chunk in chunks if chunk.source in wanted]
+        llm = self.llm.with_model(model) if model else self.llm
+        yield from CardGenerator(llm, self.embedder).generate(spread(chunks, seed), count)
 
     def ask(
         self,

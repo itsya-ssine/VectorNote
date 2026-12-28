@@ -36,10 +36,23 @@ class ChatModel(Protocol):
     def stream(self, messages: Sequence[Mapping[str, str]]) -> Generator[str, None, None]: ...
 
 
-class SelectableChatModel(ChatModel, Protocol):
+class JsonModel(Protocol):
+    """A model that can be held to a JSON schema."""
+
+    def complete_json(
+        self,
+        messages: Sequence[Mapping[str, str]],
+        schema: Mapping[str, Any],
+        max_tokens: int | None = None,
+    ) -> Any:
+        """The parsed reply, or None when it is not valid JSON (for example cut off)."""
+        ...
+
+
+class SelectableChatModel(ChatModel, JsonModel, Protocol):
     """A `ChatModel` that can answer a single question with another model."""
 
-    def with_model(self, model: str) -> ChatModel:
+    def with_model(self, model: str) -> SelectableChatModel:
         """The same connection, answering with another model."""
         ...
 
@@ -140,7 +153,22 @@ class OllamaClient:
 
         `max_tokens` caps the length of the reply (used for short utility calls).
         """
+        return self._send(self._payload(messages, stream=False, max_tokens=max_tokens))
+
+    def complete_json(
+        self,
+        messages: Sequence[Mapping[str, str]],
+        schema: Mapping[str, Any],
+        max_tokens: int | None = None,
+    ) -> Any:
         payload = self._payload(messages, stream=False, max_tokens=max_tokens)
+        reply = self._send(payload | {"format": dict(schema)})
+        try:
+            return json.loads(reply)
+        except ValueError:
+            return None
+
+    def _send(self, payload: Mapping[str, Any]) -> str:
         try:
             with httpx.Client(timeout=self.timeout, transport=self._transport) as client:
                 response = client.post(f"{self.base_url}/api/chat", json=payload)

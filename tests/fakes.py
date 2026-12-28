@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import time
 from collections.abc import Generator, Mapping, Sequence
+from typing import Any
 
 from vectornote.generation import OllamaError
 from vectornote.generation.rewrite import REWRITE_SYSTEM_PROMPT
@@ -25,6 +26,7 @@ class FakeLLM:
         self.delay = 0.0  # seconds between streamed pieces
         self.pieces_sent = 0
         self.used: list[str] = []
+        self.json_replies: list[Any] = []  # one per call, the last one repeats
         self.models: list[str] = []  # models asked for with `with_model`
         # Follow-up rewriting is a separate kind of call, recorded apart from answers.
         self.rewrite_reply = ""
@@ -49,6 +51,18 @@ class FakeLLM:
         if self.error:
             raise self.error
         return self.reply
+
+    def complete_json(
+        self,
+        messages: Sequence[Mapping[str, str]],
+        schema: Mapping[str, Any],
+        max_tokens: int | None = None,
+    ) -> Any:
+        self.used.append("json")
+        self.calls.append([dict(m) for m in messages])
+        if self.error:
+            raise self.error
+        return self.json_replies.pop(0) if len(self.json_replies) > 1 else self.json_replies[0]
 
     def stream(self, messages: Sequence[Mapping[str, str]]) -> Generator[str, None, None]:
         self.used.append("stream")
