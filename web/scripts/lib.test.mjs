@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { splitAnswer } from "../src/lib/answer.ts";
+import { dueText, inCourse, nextDue, runSummary } from "../src/lib/cards.ts";
 import { groupByCourse, listCourses, nameInCourse, searchScope } from "../src/lib/courses.ts";
 import { chatTitle, chatToMarkdown } from "../src/lib/export.ts";
 import { normalizeMath } from "../src/lib/math.ts";
@@ -106,4 +107,41 @@ test("a course and unticked files both narrow the search", () => {
   assert.deepEqual(searchScope(docs, ["os.md"], null), docs.slice(1).map((d) => d.name));
   assert.deepEqual(searchScope(docs, ["Week 2/b.md"], "Week 2"), ["Week 2/sub/c.md"]);
   assert.deepEqual(searchScope([], [], "Week 2"), []);
+});
+
+test("a card says when it comes back", () => {
+  const now = Date.parse("2026-01-01T12:00:00Z");
+  const after = (minutes) => dueText(new Date(now + minutes * 60_000).toISOString(), now);
+  assert.equal(after(-5), "now");
+  assert.equal(after(0.5), "in 1 minute");
+  assert.equal(after(10), "in 10 minutes");
+  assert.equal(after(120), "in 2 hours");
+  assert.equal(after(24 * 60), "tomorrow");
+  assert.equal(after(24 * 60 * 9), "in 9 days");
+});
+
+test("cards belong to the course of their document", () => {
+  const card = (source, due = null, status = "approved") => ({ source, due, status });
+  assert.ok(inCourse(card("OS/a.pdf"), "OS") && inCourse(card("a.pdf"), null));
+  assert.ok(!inCourse(card("OS 2/a.pdf"), "OS"));
+  const now = Date.parse("2026-01-01T12:00:00Z");
+  const cards = [
+    card("a", "2026-01-03T00:00:00Z"),
+    card("b", "2026-01-02T00:00:00.5Z"),
+    card("c", "2026-01-01T00:00:00Z"),
+    card("d", "2026-01-01T13:00:00Z", "rejected"),
+    card("e"),
+  ];
+  assert.equal(nextDue(cards, now), "2026-01-02T00:00:00.5Z");
+  assert.equal(nextDue([card("e")], now), null);
+});
+
+test("a finished run says what came out", () => {
+  const run = { state: "done", wanted: 5, made: 1, rejected: { duplicate: 2, incomplete: 1 }, error: null };
+  assert.equal(
+    runSummary(run),
+    "1 card made. 3 did not pass the automatic checks. No other suitable passages were found.",
+  );
+  assert.equal(runSummary({ ...run, state: "stopped", rejected: {} }), "Stopped. 1 card made.");
+  assert.match(runSummary({ ...run, state: "failed", error: "Ollama is down" }), /Ollama is down/);
 });

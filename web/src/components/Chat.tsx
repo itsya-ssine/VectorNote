@@ -43,6 +43,8 @@ const SUGGESTIONS = [
 const MAX_TURN_CHARS = 8000; // the API rejects longer messages
 
 interface Props {
+  /** False while another screen covers the chat, which keeps running; shortcuts are off then. */
+  active: boolean;
   /** The messages of a saved chat, or none. Render with a new `key` to switch chats. */
   initialMessages: ChatMessage[];
   /** Called with the whole conversation when a question is sent and when its reply ends. */
@@ -93,6 +95,7 @@ function RichAnswer(props: ComponentProps<typeof AnswerText>) {
 }
 
 export function Chat({
+  active,
   initialMessages,
   onSave,
   onNewChat,
@@ -144,6 +147,7 @@ export function Chat({
 
   // Keyboard shortcuts: "/" focuses the question, Esc stops the answer, Alt+N starts over.
   useEffect(() => {
+    if (!active) return;
     function onKey(e: KeyboardEvent) {
       if (e.defaultPrevented) return;
       const target = e.target as HTMLElement | null;
@@ -162,7 +166,7 @@ export function Chat({
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onNewChat]);
+  }, [onNewChat, active]);
 
   // A new chat replaces this component, so the field is ready to type in. Not on touch screens,
   // where focus opens the keyboard.

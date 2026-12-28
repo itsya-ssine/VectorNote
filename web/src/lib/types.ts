@@ -87,3 +87,34 @@ export interface UploadItem {
   phase: UploadPhase;
   message?: string;
 }
+
+export type CardStatus = "draft" | "approved" | "rejected";
+
+export interface Flashcard {
+  id: number;
+  status: CardStatus;
+  question: string;
+  answer: string;
+  /** The sentence of the document that the card is based on. */
+  quote: string;
+  source: string;
+  page: number;
+  /** Null until the first review. */
+  due: string | null;
+  /** Has a formula or large number, which reading a PDF can garble. */
+  check_numbers: boolean;
+}
+
+/** The progress of making cards in the background. */
+export interface CardRun {
+  state: "running" | "stopping" | "stopped" | "done" | "failed";
+  wanted: number;
+  made: number;
+  passages: number;
+  /** How many cards were left out, by reason. */
+  rejected: Record<string, number>;
+  model: string;
+  /** The recommended model, when it is not installed. */
+  missing_model: string | null;
+  error: string | null;
+}

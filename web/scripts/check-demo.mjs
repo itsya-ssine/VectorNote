@@ -23,7 +23,7 @@ const assets = readdirSync(join(dist, "assets")).filter((f) => f.endsWith(".js")
 if (assets.length === 0) problems.push("no JavaScript bundle in dist/assets");
 for (const file of assets) {
   const js = readFileSync(join(dist, "assets", file), "utf8");
-  for (const forbidden of ["vectornote serve", "localhost:8000", "/ask/stream", "/files/"]) {
+  for (const forbidden of ["vectornote serve", "localhost:8000", "/ask/stream", "/files/", "/cards/generate"]) {
     if (js.includes(forbidden)) problems.push(`${file} contains "${forbidden}": not built in demo mode`);
   }
 }

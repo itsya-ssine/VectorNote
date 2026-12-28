@@ -169,10 +169,11 @@ The React UI talks to the API and works on desktop and phone-sized screens. More
 - **Citations:** the `[1]` markers are buttons that open the sources, scroll to the passage and highlight it. Each answer and each passage has a copy button.
 - **Open page:** every passage opens the file it came from next to the chat, on the right page and with the passage highlighted. PDFs can be paged through and zoomed. If the file was moved or deleted since, you see the saved passage instead.
 - **Courses:** documents are grouped by course, which is a folder in `data/`. Pick a course next to the question box to search only its documents, tick or untick a whole course, upload into one ("Add to"), or move a file with the folder button. Folders inside a course belong to that course.
+- **Flashcards:** make cards from the ticked documents in the background, approve, edit or reject the drafts with the original page one click away, and study the approved ones when they are due (FSRS schedule). Not in the demo.
 - **Documents:** upload several files at once with per-file progress, remove a file and its passages, index files that were copied into `data/` by hand, and untick a document to leave it out of the search.
 - **States:** an empty index explains how to add a document, failed answers have a "Try again" button, and "I couldn't find it" replies are styled as refusals.
 - **Demo:** the same UI runs as a static site with canned answers (seven topics, follow-ups, refusals) and no backend. It is live at https://vector-note.vercel.app/, built from `web/` and deployed to Vercel; see [web/README.md](web/README.md#deploy-the-demo-to-vercel).
-- **Shortcuts:** `/` focuses the question, `Esc` stops the answer (or closes the open file, or the drawer on small screens), `Alt+N` starts a new chat.
+- **Shortcuts:** `/` focuses the question, `Esc` stops the answer (or closes the open file, or the drawer on small screens), `Alt+N` starts a new chat. While studying, `Space` shows the answer and `1` to `4` rate it.
 
 ## Command line
 
