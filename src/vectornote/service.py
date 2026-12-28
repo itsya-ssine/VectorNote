@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from vectornote.cards import CardGenerator, Outcome, spread
+from vectornote.cards import CardGenerator, CardStore, Outcome, spread
 from vectornote.config import Settings
 from vectornote.embeddings import Embedder, create_embedder
 from vectornote.ingestion.chunking import chunk_document
@@ -175,6 +175,7 @@ class RagService:
         self._llm = llm
         self._retriever: Retriever | None = None
         self._lock = threading.Lock()
+        self.cards = CardStore(settings.cards_dir)
 
     @property
     def embedder(self) -> Embedder:
@@ -354,6 +355,7 @@ class RagService:
                 self.store.delete_by_source(new_name)
                 raise
             self.store.delete_by_source(name)
+        self.cards.rename_source(name, new_name)
         return new_name
 
     def _document_path(self, name: str) -> Path:
@@ -461,14 +463,18 @@ class RagService:
         """Draft about `count` flashcards, spread over the files and their pages.
 
         Yields the outcome of one passage at a time, since the model needs a while for each.
-        Without `model`, `cards_model` chooses.
+        Without `model`, `cards_model` chooses. Questions of saved cards, also rejected ones,
+        are not asked again, and pages without cards come first. Nothing is saved here.
         """
         chunks = self.indexed_chunks()
         if sources is not None:
             wanted = set(sources)
             chunks = [chunk for chunk in chunks if chunk.source in wanted]
         llm = self.llm.with_model(model or self.cards_model())
-        yield from CardGenerator(llm, self.embedder).generate(spread(chunks, seed), count)
+        saved = self.cards.list()
+        order = spread(chunks, seed, {(card.source, card.page) for card in saved})
+        generator = CardGenerator(llm, self.embedder, [card.question for card in saved])
+        yield from generator.generate(order, count)
 
     # ---- question answering ----------------------------------------------
 

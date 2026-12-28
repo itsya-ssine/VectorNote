@@ -15,6 +15,7 @@ data/*
 !data/.gitkeep
 chroma_db/
 /chats/
+/cards/
 .bench/
 
 # Web

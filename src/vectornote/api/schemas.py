@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field
 
+from vectornote.cards import CardStatus, SavedCard
 from vectornote.chats import MAX_TITLE_CHARS, SavedMessage
 from vectornote.models import ChatTurn
 
@@ -48,6 +49,22 @@ class ModelsResponse(BaseModel):
 class SaveChatRequest(BaseModel):
     title: str = Field(min_length=1, max_length=MAX_TITLE_CHARS)
     messages: list[SavedMessage] = Field(min_length=1, max_length=5000)
+
+
+class CardInfo(SavedCard):
+    check_numbers: bool  # has a formula or large number: compare it with the page
+
+
+class UpdateCardRequest(BaseModel):
+    """Only what is given changes."""
+
+    status: CardStatus | None = None
+    question: str | None = Field(default=None, max_length=2000, pattern=r"\S")
+    answer: str | None = Field(default=None, max_length=2000, pattern=r"\S")
+
+
+class ReviewRequest(BaseModel):
+    rating: int = Field(ge=1, le=4)  # 1 again, 2 hard, 3 good, 4 easy
 
 
 class SourceRef(BaseModel):

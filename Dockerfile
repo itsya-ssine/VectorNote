@@ -38,8 +38,8 @@ RUN /opt/venv/bin/python -c "import sys; from sentence_transformers import Sente
 
 FROM python:3.12-slim
 RUN useradd --create-home --uid 1000 vectornote \
- && mkdir /data /chroma /chats \
- && chown vectornote:vectornote /data /chroma /chats
+ && mkdir /data /chroma /chats /cards \
+ && chown vectornote:vectornote /data /chroma /chats /cards
 COPY --from=builder /opt/venv /opt/venv
 COPY --from=builder --chown=vectornote:vectornote /opt/hf /opt/hf
 
@@ -49,7 +49,8 @@ ENV PATH="/opt/venv/bin:$PATH" \
     HF_HUB_OFFLINE=1 \
     VECTORNOTE_DATA_DIR=/data \
     VECTORNOTE_CHROMA_DIR=/chroma \
-    VECTORNOTE_CHATS_DIR=/chats
+    VECTORNOTE_CHATS_DIR=/chats \
+    VECTORNOTE_CARDS_DIR=/cards
 USER vectornote
 WORKDIR /home/vectornote
 EXPOSE 8000
