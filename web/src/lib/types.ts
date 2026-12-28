@@ -55,6 +55,8 @@ export interface ChatMessage {
 
 export interface DocumentInfo {
   name: string;
+  /** The first folder of the name, or null when the file is in none. */
+  course: string | null;
   /** Null when the document is indexed but its file is not in the data folder. */
   size_bytes: number | null;
   /** Indexed passages; 0 means the file is not searchable yet. */

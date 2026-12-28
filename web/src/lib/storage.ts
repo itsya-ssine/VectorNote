@@ -18,10 +18,14 @@ function write(store: () => Storage, key: string, value: string | null): void {
 }
 
 const MODEL = "vectornote.model";
+const COURSE = "vectornote.course";
 const CHAT = "vectornote.chat";
 
 export const loadModel = () => read(() => localStorage, MODEL);
 export const storeModel = (name: string | null) => write(() => localStorage, MODEL, name);
+/** The course to search in; null for all of them. */
+export const loadCourse = () => read(() => localStorage, COURSE);
+export const storeCourse = (name: string | null) => write(() => localStorage, COURSE, name);
 /** The open conversation, per tab: a refresh reopens it, a new tab starts fresh. */
 export const loadOpenChat = () => read(() => sessionStorage, CHAT);
 export const storeOpenChat = (id: string | null) => write(() => sessionStorage, CHAT, id);

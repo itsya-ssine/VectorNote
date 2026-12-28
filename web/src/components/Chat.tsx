@@ -56,6 +56,10 @@ interface Props {
   modelPicker: ReactNode;
   /** Files to search in, or undefined to search everything. */
   sources?: string[];
+  courses: string[];
+  /** The course to search in, or null for all of them. */
+  course: string | null;
+  onCourseChange: (course: string | null) => void;
   /** False when no document is indexed yet; undefined while the list is still loading. */
   hasDocuments?: boolean;
   /** Opens the document sidebar (small screens only). */
@@ -98,6 +102,9 @@ export function Chat({
   onAnswerFailed,
   modelPicker,
   sources,
+  courses,
+  course,
+  onCourseChange,
   hasDocuments,
   onOpenNav,
   onOpenSource,
@@ -274,7 +281,7 @@ export function Chat({
       ? "All documents"
       : nothingSelected
         ? "No document selected"
-        : `${sources.length} document${sources.length === 1 ? "" : "s"} selected`;
+        : `${sources.length} document${sources.length === 1 ? "" : "s"} ${course === null ? "selected" : `in ${course}`}`;
 
   return (
     <section className="chat">
@@ -343,7 +350,10 @@ export function Chat({
                     ))}
                   </div>
                   {nothingSelected && (
-                    <p className="welcome-note">Tick at least one document in the sidebar to start.</p>
+                    <p className="welcome-note">
+                      Tick at least one document{course !== null && ` of ${course}`} in the sidebar to
+                      start.
+                    </p>
                   )}
                 </>
               )}
@@ -468,6 +478,21 @@ export function Chat({
               Search
             </button>
           </div>
+          {courses.length > 0 && (
+            <select
+              className="picker"
+              aria-label="Course to search in"
+              value={course ?? ""}
+              onChange={(e) => onCourseChange(e.target.value === "" ? null : e.target.value)}
+            >
+              <option value="">All courses</option>
+              {courses.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          )}
           {mode === "ask" && modelPicker}
         </div>
         <form className="composer" onSubmit={onSubmit}>

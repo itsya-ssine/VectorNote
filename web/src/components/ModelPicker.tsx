@@ -28,7 +28,7 @@ export function ModelPicker({ models, value, onChange, onRefresh }: Props) {
           Run <code>ollama pull {value}</code>
         </span>
       )}
-      <select aria-label="Model" value={value} onChange={(e) => onChange(e.target.value)}>
+      <select className="picker" aria-label="Model" value={value} onChange={(e) => onChange(e.target.value)}>
         {missing && <option value={value}>{value} (not installed)</option>}
         {models.installed.map((name) => (
           <option key={name} value={name}>

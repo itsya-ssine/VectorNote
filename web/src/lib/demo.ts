@@ -1,14 +1,14 @@
 import type { AskResult, ChatTurn, DocumentInfo, Source } from "./types";
 
 export const DEMO_DOCUMENTS: DocumentInfo[] = [
-  { name: "operating-systems-lecture-05.pdf", size_bytes: 1_204_331, chunks: 96 },
-  { name: "networks-summary.md", size_bytes: 18_220, chunks: 24 },
-  { name: "databases-exam-notes.pdf", size_bytes: 482_907, chunks: 41 },
+  { name: "Systems/operating-systems-lecture-05.pdf", course: "Systems", size_bytes: 1_204_331, chunks: 96 },
+  { name: "Networks/networks-summary.md", course: "Networks", size_bytes: 18_220, chunks: 24 },
+  { name: "Databases/databases-exam-notes.pdf", course: "Databases", size_bytes: 482_907, chunks: 41 },
 ];
 
-const OS = "operating-systems-lecture-05.pdf";
-const NET = "networks-summary.md";
-const DB = "databases-exam-notes.pdf";
+const OS = "Systems/operating-systems-lecture-05.pdf";
+const NET = "Networks/networks-summary.md";
+const DB = "Databases/databases-exam-notes.pdf";
 
 function src(number: number, source: string, page: number, snippet: string, score: number): Source {
   return { number, source, page, snippet, score };

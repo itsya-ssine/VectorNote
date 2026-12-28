@@ -6,7 +6,9 @@ import { Fallback } from "./components/Fallback";
 import { Sidebar } from "./components/Sidebar";
 import { ModelPicker } from "./components/ModelPicker";
 import { DEMO_MODE } from "./lib/api";
-import type { Mode, Source } from "./lib/types";
+import { listCourses, searchScope } from "./lib/courses";
+import { loadCourse, storeCourse } from "./lib/storage";
+import type { DocumentInfo, Mode, Source } from "./lib/types";
 import { useChats } from "./lib/useChats";
 import { useModels } from "./lib/useModels";
 
@@ -14,9 +16,10 @@ import { useModels } from "./lib/useModels";
 const FileViewer = DEMO_MODE ? null : lazy(() => import("./components/FileViewer"));
 
 export default function App() {
-  const [documents, setDocuments] = useState<string[]>([]);
+  const [documents, setDocuments] = useState<DocumentInfo[]>([]);
   const [documentsLoaded, setDocumentsLoaded] = useState(false);
   const [excluded, setExcluded] = useState<string[]>([]);
+  const [pickedCourse, setPickedCourse] = useState<string | null>(loadCourse);
   const [mode, setMode] = useState<Mode>("ask");
   const { chats, session, error, start, open, save, remove } = useChats();
   const { models, current: model, pick, refresh: refreshModels } = useModels();
@@ -43,15 +46,25 @@ export default function App() {
     if (viewing === null) opener.current?.focus({ preventScroll: true });
   }, [viewing]);
 
-  const onDocumentsChange = useCallback((names: string[]) => {
-    setDocuments(names);
+  const onDocumentsChange = useCallback((docs: DocumentInfo[]) => {
+    setDocuments(docs);
     setDocumentsLoaded(true);
   }, []);
 
-  // No filter at all unless the person unticked something, so new uploads are searched by default.
+  const courses = useMemo(() => listCourses(documents), [documents]);
+  // A course that has no documents any more is ignored. Until the documents are known, a
+  // remembered course counts, so that a quick question does not search all of them.
+  const course =
+    pickedCourse !== null && (!documentsLoaded || courses.includes(pickedCourse))
+      ? pickedCourse
+      : null;
+  const pickCourse = useCallback((name: string | null) => {
+    setPickedCourse(name);
+    storeCourse(name);
+  }, []);
   const sources = useMemo(
-    () => (excluded.length === 0 ? undefined : documents.filter((d) => !excluded.includes(d))),
-    [documents, excluded],
+    () => searchScope(documents, excluded, course),
+    [documents, excluded, course],
   );
 
   return (
@@ -63,6 +76,7 @@ export default function App() {
           onClose={closeNav}
           excluded={excluded}
           onExcludedChange={setExcluded}
+          course={course}
           onDocumentsChange={onDocumentsChange}
         >
           <ChatList
@@ -101,6 +115,9 @@ export default function App() {
               )
             }
             sources={sources}
+            courses={courses}
+            course={course}
+            onCourseChange={pickCourse}
             hasDocuments={documentsLoaded ? documents.length > 0 : undefined}
             onOpenNav={() => setNavOpen(true)}
             onOpenSource={FileViewer ? openSource : undefined}
