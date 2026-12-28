@@ -31,7 +31,7 @@ HEADER = """\
 #   docker compose -f docker-compose.prebuilt.yml up
 #
 # Then open http://localhost:3000. The first start downloads the language model (about 2 GB).
-# VECTORNOTE_VERSION=1.2.0 pins a release; the default is the latest one.
+# VECTORNOTE_VERSION=2.0.0 pins a release; the default is the latest one.
 
 """  # noqa: E501
 

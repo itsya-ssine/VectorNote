@@ -2,6 +2,19 @@
 
 All notable changes to VectorNote. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [2.0.0] - 2026-12-28
+
+Your documents, index, chats and settings keep working; there is nothing to migrate.
+
+### Added
+
+- **Flashcards:** the local model drafts cards from your documents, and you approve, edit or reject each one. A card quotes the sentence it is based on, and cards that fail the automatic checks are dropped before you see them.
+- **Study:** approved cards come back on an FSRS schedule, with at most 20 new ones a day. Every review is kept.
+- **Flashcards screen** in the web UI: study by keyboard or mouse, make cards in the background with progress and a Stop button, and open the original page next to a card.
+- `vectornote cards generate`, and `/cards` in the API.
+- `VECTORNOTE_CARDS_MODEL` (default `qwen2.5:7b`). **Get it with `ollama pull qwen2.5:7b`** (about 4.7 GB); without it the chat model writes the cards, and you will reject more of them.
+- `VECTORNOTE_CARDS_DIR` for the saved cards, and a `cards` volume with Docker. **With the prebuilt images, download `docker-compose.prebuilt.yml` again**, or your cards are lost when the container is replaced.
+
 ## [1.2.0] - 2026-12-28
 
 ### Added
@@ -84,6 +97,7 @@ First release: an offline, privacy-first RAG study assistant. Ask questions abou
 
 See [Limitations](https://github.com/itsya-ssine/VectorNote#limitations) in the README: scanned PDFs need OCR, which is not included; retrieval was measured on English text only; and the 3B model cites the expected page in about 79% of answers.
 
+[2.0.0]: https://github.com/itsya-ssine/VectorNote/releases/tag/v2.0.0
 [1.2.0]: https://github.com/itsya-ssine/VectorNote/releases/tag/v1.2.0
 [1.1.0]: https://github.com/itsya-ssine/VectorNote/releases/tag/v1.1.0
 [1.0.1]: https://github.com/itsya-ssine/VectorNote/releases/tag/v1.0.1

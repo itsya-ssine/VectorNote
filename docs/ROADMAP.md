@@ -132,7 +132,8 @@ Phases 1 to 3 give you a working terminal tool, which is the core of the project
 
 - [x] **1.1:** saved chats, Markdown answers, model picker, search without the model
 - [x] **1.2:** file viewer with highlighted passages, courses
-- [ ] **2.0:** flashcards and quizzes
+- [x] **2.0:** flashcards with an FSRS schedule
+- [ ] **Later:** quizzes
 
 ## Git workflow for every task
 

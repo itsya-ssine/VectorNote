@@ -18,7 +18,7 @@ Offline, privacy-first RAG study assistant. Ingest your semester PDFs, slides an
 
 ## Status
 
-Version 1.2. The full question-answering pipeline works from the command line, the API and a web UI: ingest, hybrid search, and cited answers from a local LLM through Ollama. The evaluation harness, a 46-question evaluation set and the benchmarks (retrieval, chunk sizes, answers) are done (see [Evaluation](#evaluation)), and the web UI is feature complete (see [Web UI](#web-ui)). The public demo is live. What is left are the limits listed under [Limitations](#limitations). See the [roadmap](#roadmap).
+Version 2.0. The full question-answering pipeline works from the command line, the API and a web UI: ingest, hybrid search, and cited answers from a local LLM through Ollama. The evaluation harness, a 46-question evaluation set and the benchmarks (retrieval, chunk sizes, answers) are done (see [Evaluation](#evaluation)), and the web UI is feature complete (see [Web UI](#web-ui)). The public demo is live. What is left are the limits listed under [Limitations](#limitations). See the [roadmap](#roadmap).
 
 | Works today |
 |---|
@@ -32,6 +32,7 @@ Version 1.2. The full question-answering pipeline works from the command line, t
 | Saved chats in the web UI, with Markdown export |
 | File viewer: a cited passage opens on its page, highlighted (PDF, Markdown and text) |
 | Courses: a folder in `data/` is a course, to group documents and search only those |
+| Flashcards: drafted from your documents, approved by you, studied on an FSRS schedule |
 | Search without the model: the matching passages in milliseconds |
 | Choose any installed Ollama model per question |
 | FastAPI endpoints for upload (size-limited, safe file names), listing, delete, health and questions |
@@ -128,7 +129,7 @@ mkdir -p data && curl -O https://raw.githubusercontent.com/itsya-ssine/VectorNot
 docker compose -f docker-compose.prebuilt.yml up
 ```
 
-`VECTORNOTE_VERSION=1.2.0` pins a release (the default is the latest). The images are built for amd64 (Intel and AMD); on Apple Silicon Docker runs them through emulation, or you can build natively with `docker compose up --build`.
+`VECTORNOTE_VERSION=2.0.0` pins a release (the default is the latest). The images are built for amd64 (Intel and AMD); on Apple Silicon Docker runs them through emulation, or you can build natively with `docker compose up --build`.
 
 - **Your documents:** drop files into `data/` (it is mounted into the container) or upload them in the UI. Files you copied by hand show as "Not indexed" in the UI: press **Index now**, or run `docker compose exec api vectornote ingest`.
 - **Your data stays here:** `data/` is a folder on your machine, the index lives in the `chroma` volume, your saved chats in the `chats` volume, your flashcards in the `cards` volume, and the models in the `ollama` volume. The image never contains your documents (only `src/` and the lock file are copied into the build), and the embedding model is baked in at build time, so the API container runs with `HF_HUB_OFFLINE=1`.
@@ -328,12 +329,14 @@ The raw output is in [eval/results/](eval/results/): `chunks-400.md`, `chunks-80
 - **No reranker.** Hybrid search puts the right page in the top 3 for every benchmark question, but only first for 77%; a cross-encoder reranker could improve that.
 - **A passage cannot always be highlighted.** In a PDF with an unusual text order the page still opens, with the passage shown above it.
 - **Moving a file renames it.** Older chats keep their passages, but "Open page" no longer finds the file, and evaluation questions that name it need the new name.
+- **Flashcards need your approval.** Of 32 cards by `qwen2.5:7b` that passed the automatic checks, about 88% were usable (about 69% with `llama3.2:3b`), on one textbook. Making them is slow on a CPU: about 90 seconds per card.
+- **Exponents get lost in PDFs.** 10 to the power of 24 is read as "1024", in answers and on flashcards. Cards with formulas or large numbers carry a warning; compare them with the page.
 - **One user, one machine.** There is no login (see [Safety of the API](#safety-of-the-api)) and no accounts.
 
 ## Privacy
 
 - Documents, embeddings, the index and your saved chats and flashcards stay on your machine. `data/`, `chroma_db/`, `chats/` and `cards/` are git-ignored.
-- Chats in the web UI are saved automatically, unencrypted, in `chats/chats.db`. Delete one in the sidebar, or the folder to remove them all. The command line saves nothing.
+- Chats in the web UI are saved automatically, unencrypted, in `chats/chats.db`. Delete one in the sidebar, or the folder to remove them all. Flashcards and your reviews are in `cards/cards.db`, also unencrypted. On the command line, only `cards generate` saves anything: the drafted cards.
 - ChromaDB telemetry is switched off.
 - The only network access is the one-time model download.
 
@@ -420,7 +423,8 @@ CHANGELOG.md      what changed in each release
   - [x] Tag `v1.0.0` ([docs/RELEASE.md](docs/RELEASE.md))
 - [x] **1.1:** saved chats, formatted answers, model picker, search without the model
 - [x] **1.2:** file viewer with highlighted passages, courses
-- [ ] **2.0:** flashcards and quizzes
+- [x] **2.0:** flashcards with an FSRS schedule
+- [ ] **Later:** quizzes
 
 ## License
 
