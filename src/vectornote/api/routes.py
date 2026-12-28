@@ -8,7 +8,7 @@ from functools import partial
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Path, UploadFile
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
 from vectornote import __version__
@@ -80,6 +80,28 @@ def delete_document(name: str, service: ServiceDep) -> DeleteResponse:
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=f"No document named '{name}'") from exc
     return DeleteResponse(filename=name, chunks_removed=removed)
+
+
+@router.get("/files/{name:path}", response_class=FileResponse)
+def get_file(name: str, service: ServiceDep) -> FileResponse:
+    """The original file of a document, for the viewer. Text is sent as plain text."""
+    try:
+        path = service.document_file(name)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=f"No file named '{name}'") from exc
+    is_pdf = path.suffix.lower() == ".pdf"
+    return FileResponse(
+        path,
+        media_type="application/pdf" if is_pdf else "text/plain; charset=utf-8",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Content-Type-Options": "nosniff",
+            # Other websites cannot embed a document, or find out that it exists.
+            "Cross-Origin-Resource-Policy": "same-origin",
+        },
+    )
 
 
 @router.post("/ingest", response_model=IngestResponse)

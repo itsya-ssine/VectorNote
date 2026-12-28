@@ -279,12 +279,10 @@ class RagService:
         finally:
             temp.unlink(missing_ok=True)
 
-    def delete_document(self, name: str) -> int:
-        """Remove a file from the data directory and from the index.
+    def _document_path(self, name: str) -> Path:
+        """Where the document `name` is in the data directory, whether or not it exists.
 
-        Returns how many chunks were removed. Raises `FileNotFoundError` when the name is
-        neither a file in the data directory nor an indexed source, and `ValueError` when it
-        is not a relative path to a visible file inside the data directory.
+        Raises `ValueError` when the name is not a relative path to a visible file inside it.
         """
         if not _is_relative_document_name(name):
             raise ValueError(f"Invalid file name '{name}'")
@@ -293,6 +291,29 @@ class RagService:
         # A linked folder could still lead outside, whatever the name looks like.
         if not path.parent.resolve().is_relative_to(data_dir.resolve()):
             raise ValueError(f"Invalid file name '{name}'")
+        return path
+
+    def document_file(self, name: str) -> Path:
+        """The original file of a document, to show it to the person.
+
+        Raises `ValueError` for a name outside the data directory (also through a link) and
+        `FileNotFoundError` when there is no such document.
+        """
+        path = self._document_path(name)
+        if path.suffix.lower() not in SUPPORTED_EXTENSIONS or not path.is_file():
+            raise FileNotFoundError(name)
+        if not path.resolve().is_relative_to(self.settings.data_dir.resolve()):
+            raise ValueError(f"Invalid file name '{name}'")
+        return path
+
+    def delete_document(self, name: str) -> int:
+        """Remove a file from the data directory and from the index.
+
+        Returns how many chunks were removed. Raises `FileNotFoundError` when the name is
+        neither a file in the data directory nor an indexed source, and `ValueError` when it
+        is not a relative path to a visible file inside the data directory.
+        """
+        path = self._document_path(name)
         with self._lock:
             had_file = path.is_file()
             removed = self.store.delete_by_source(name)
