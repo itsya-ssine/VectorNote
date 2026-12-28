@@ -55,6 +55,12 @@ class CardInfo(SavedCard):
     check_numbers: bool  # has a formula or large number: compare it with the page
 
 
+class GenerateCardsRequest(BaseModel):
+    count: int = Field(default=20, ge=1, le=100)
+    sources: list[str] | None = None  # None: every document
+    model: str | None = Field(default=None, min_length=1, max_length=200)
+
+
 class UpdateCardRequest(BaseModel):
     """Only what is given changes."""
 

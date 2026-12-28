@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from vectornote.cards import CardGenerator, CardStore, Outcome, spread
+from vectornote.cards import CardGenerator, CardJobs, CardRun, CardStore, Outcome, spread
 from vectornote.config import Settings
 from vectornote.embeddings import Embedder, create_embedder
 from vectornote.ingestion.chunking import chunk_document
@@ -176,6 +176,7 @@ class RagService:
         self._retriever: Retriever | None = None
         self._lock = threading.Lock()
         self.cards = CardStore(settings.cards_dir)
+        self.card_jobs = CardJobs(self.cards)
 
     @property
     def embedder(self) -> Embedder:
@@ -355,7 +356,7 @@ class RagService:
                 self.store.delete_by_source(new_name)
                 raise
             self.store.delete_by_source(name)
-        self.cards.rename_source(name, new_name)
+        self.card_jobs.rename_source(name, new_name)
         return new_name
 
     def _document_path(self, name: str) -> Path:
@@ -475,6 +476,22 @@ class RagService:
         order = spread(chunks, seed, {(card.source, card.page) for card in saved})
         generator = CardGenerator(llm, self.embedder, [card.question for card in saved])
         yield from generator.generate(order, count)
+
+    def start_cards(
+        self, count: int, sources: Sequence[str] | None = None, model: str | None = None
+    ) -> CardRun:
+        """Draft and save cards in the background; `card_jobs` has the progress.
+
+        Raises `ValueError` when nothing is indexed, `AlreadyRunningError` during another run,
+        and `OllamaError` when Ollama is down.
+        """
+        if self.index_size() == 0:
+            raise ValueError("There are no indexed documents to make cards from.")
+        chosen = model or self.cards_model()
+        wanted = self.settings.cards_model
+        missing = wanted if not model and chosen != wanted else None
+        outcomes = self.draft_cards(count, sources, chosen)
+        return self.card_jobs.start(outcomes, count, chosen, missing)
 
     # ---- question answering ----------------------------------------------
 
