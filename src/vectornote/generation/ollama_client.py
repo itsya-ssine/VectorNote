@@ -56,6 +56,10 @@ class SelectableChatModel(ChatModel, JsonModel, Protocol):
         """The same connection, answering with another model."""
         ...
 
+    def list_models(self) -> list[str]:
+        """Names of the installed models."""
+        ...
+
 
 def _can_chat(entry: Mapping[str, Any]) -> bool:
     """Leaves out cloud models, which would send the documents away, and embedding models."""

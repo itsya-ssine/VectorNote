@@ -181,6 +181,7 @@ The React UI talks to the API and works on desktop and phone-sized screens. More
 | `vectornote ingest [paths...] [--force] [--prune]` | Index files or folders (default: `data/`). Unchanged files are skipped, unless the chunk settings changed; `--force` re-indexes them anyway. `--prune` removes files that left `data/` from the index. |
 | `vectornote search "<question>" [-k N] [--mode vector\|bm25\|hybrid] [--source FILE] [--course NAME] [--min-score X] [--full]` | Show the most relevant passages with score, file and page. `--source` and `--course` (a folder in `data/`) can be repeated and combined. `--min-score` is a minimum cosine similarity (vector and hybrid modes). In hybrid mode each result also shows its cosine and BM25 scores. |
 | `vectornote chat [-k N] [--mode ...] [--source FILE] [--course NAME]` | Interactive conversation with your documents. Follow-ups such as "explain that more" are rewritten into standalone questions first, and the rewrite is shown as `(searching for: ...)`. `/reset` forgets the conversation, `/exit` quits. Needs Ollama. |
+| `vectornote cards generate [-n N] [--source FILE] [--course NAME] [--model NAME] [--seed N] [-o FILE] [--force]` | Draft flashcards from your documents into `cards.jsonl`, each with the sentence and page it is based on. Cards whose quote is not in the passage are dropped, but read the rest before you learn them. Slow: about 90 seconds per card with `qwen2.5:7b` on a CPU. Needs Ollama. |
 | `vectornote eval scaffold [-n N] [--suggest] [-o FILE]` | Draft an evaluation question file whose `expected` pages are real pages of your documents. You write the questions; `--suggest` lets the local model propose some for you to review. See [eval/README.md](eval/README.md). |
 | `vectornote eval check [FILE]` | Validate `eval/questions.jsonl` against the index: missing pages, placeholders, unanswerable questions, questions copied from the slides, balance across files. |
 | `vectornote eval run [FILE] [-k N] [--mode ...] [--rewrite] [--answers] [--judge] [--format text\|markdown] [-o FILE]` | Measure the question set: hit rate@k, MRR and search latency for vector, BM25 and hybrid, a table for tuning the relevance threshold, and with `--answers` (needs Ollama) the answer rate, correct refusals, citation correctness and keyword coverage (`--judge` adds a model's faithfulness check). Refuses to run while `eval check` reports errors. See [eval/README.md](eval/README.md). |
@@ -221,6 +222,7 @@ Set these as environment variables. A `.env` file is not loaded automatically ye
 | `VECTORNOTE_CHUNK_SIZE` | `800` | Target chunk size in characters. Run `vectornote ingest` after changing it |
 | `VECTORNOTE_CHUNK_OVERLAP` | `100` | Characters shared by neighbouring chunks |
 | `VECTORNOTE_LLM_MODEL` | `llama3.2:3b` | Ollama model used for answers, unless another one is picked in the UI |
+| `VECTORNOTE_CARDS_MODEL` | `qwen2.5:7b` | Ollama model that writes flashcards. Get it with `ollama pull qwen2.5:7b` (with Docker: `docker compose exec ollama ollama pull qwen2.5:7b`); without it `VECTORNOTE_LLM_MODEL` is used, and more cards need rejecting |
 | `VECTORNOTE_OLLAMA_URL` | `http://localhost:11434` | Ollama server |
 | `VECTORNOTE_CORS_ORIGINS` | `http://localhost:3000` | Allowed browser origins, comma separated |
 | `VECTORNOTE_ALLOWED_HOSTS` | `localhost,127.0.0.1,::1` | Host names (without port) the API answers to, comma separated; anything else gets a 403. `*` switches the check off |
@@ -363,6 +365,7 @@ src/vectornote/
   api/            FastAPI app, routes, schemas
   ingestion/      loaders, cleaning, chunking
   embeddings/     sentence-transformers encoder, hashing embedder, factory
+  cards/          drafting and checking flashcards
   store/          ChromaDB persistence
   retrieval/      vector search, BM25, rank fusion (hybrid)
   generation/     Ollama client, prompts, citation parsing, query rewriting

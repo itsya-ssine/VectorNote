@@ -17,6 +17,7 @@ class Settings:
 
     ollama_url: str = field(default_factory=lambda: _env("OLLAMA_URL", "http://localhost:11434"))
     llm_model: str = field(default_factory=lambda: _env("LLM_MODEL", "llama3.2:3b"))
+    cards_model: str = field(default_factory=lambda: _env("CARDS_MODEL", "qwen2.5:7b"))
     embedding_model: str = field(
         default_factory=lambda: _env(
             "EMBEDDING_MODEL", "sentence-transformers/all-MiniLM-L6-v2"

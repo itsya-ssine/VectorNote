@@ -26,6 +26,7 @@ class FakeLLM:
         self.delay = 0.0  # seconds between streamed pieces
         self.pieces_sent = 0
         self.used: list[str] = []
+        self.installed = ["llama3.2:3b", "qwen2.5:7b"]
         self.json_replies: list[Any] = []  # one per call, the last one repeats
         self.models: list[str] = []  # models asked for with `with_model`
         # Follow-up rewriting is a separate kind of call, recorded apart from answers.
@@ -51,6 +52,11 @@ class FakeLLM:
         if self.error:
             raise self.error
         return self.reply
+
+    def list_models(self) -> list[str]:
+        if self.error:
+            raise self.error
+        return self.installed
 
     def complete_json(
         self,

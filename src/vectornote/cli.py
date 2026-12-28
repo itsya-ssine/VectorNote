@@ -9,6 +9,7 @@ from collections.abc import Iterator, Sequence
 from pathlib import Path
 
 from vectornote import __version__
+from vectornote.cards import has_fragile_numbers
 from vectornote.config import Settings
 from vectornote.embeddings.encoder import EmbedderUnavailableError
 from vectornote.evaluation.dataset import (
@@ -122,7 +123,9 @@ def build_parser() -> argparse.ArgumentParser:
         dest="courses",
         help="only use the files of this course, a folder in the data directory (repeatable)",
     )
-    generate.add_argument("--model", default=None, help="another installed Ollama model")
+    generate.add_argument(
+        "--model", default=None, help="installed Ollama model (default: VECTORNOTE_CARDS_MODEL)"
+    )
     generate.add_argument("--seed", type=int, default=42, help="same seed, same passages")
     generate.add_argument(
         "-o", "--output", type=Path, default=Path("cards.jsonl"), help="where to save the cards"
@@ -453,13 +456,20 @@ def _cards_generate(args: argparse.Namespace) -> int:
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
+    model = args.model or service.cards_model()
+    if not args.model and model != service.settings.cards_model:
+        wanted = service.settings.cards_model
+        print(
+            f"{wanted} is not installed, so {model} writes the cards. Expect to reject more of "
+            f"them, or run `ollama pull {wanted}` first.\n"
+        )
     made, stopped = 0, False
     rejected: Counter[str] = Counter()
     output.parent.mkdir(parents=True, exist_ok=True)
     # Saved one by one: this takes a while, and Ctrl-C keeps what is there.
     with output.open("w", encoding="utf-8") as file:
         try:
-            for outcome in service.draft_cards(args.count, sources, args.model, args.seed):
+            for outcome in service.draft_cards(args.count, sources, model, args.seed):
                 rejected.update(reason for _, reason in outcome.rejected)
                 for card in outcome.cards:
                     made += 1
@@ -467,6 +477,8 @@ def _cards_generate(args: argparse.Namespace) -> int:
                     file.flush()
                     print(f"{made}. {card.question}\n   {card.answer}")
                     print(f"   ({card.source}, p. {card.page})")
+                    if has_fragile_numbers(card):
+                        print("   Compare the numbers with that page: exponents can get lost.")
         except KeyboardInterrupt:
             stopped = True
             print("\nStopped.")

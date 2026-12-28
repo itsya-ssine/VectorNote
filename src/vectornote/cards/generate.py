@@ -166,6 +166,22 @@ _NEEDS_PASSAGE = re.compile(
 )
 
 
+# Superscripts are flattened when text is read from a PDF: 10 to the power of 24 becomes "1024".
+_FRAGILE = re.compile(
+    r"\d\s*[x×*·]\s*10|\b10\s*[-−]\s*\d|\d{5}|\d(?:[,. ]\d{3}){2}"
+    r"|[=^√∑∫±≤≥≈²³]|\b(?:squared|cubed|exponent|to the power)\b",
+    re.IGNORECASE,
+)
+
+
+def has_fragile_numbers(card: CardDraft) -> bool:
+    """True for formulas and large numbers, to compare with the original page.
+
+    The checks cannot see a lost exponent, because the passage has lost it too.
+    """
+    return any(_FRAGILE.search(text) for text in (card.question, card.answer, card.quote))
+
+
 def check(card: CardDraft, passage: str) -> Rejection | None:
     """Why the card cannot be used, or None if it passes the automatic checks."""
     question, answer, quote = _fold(card.question), _fold(card.answer), _fold(card.quote)

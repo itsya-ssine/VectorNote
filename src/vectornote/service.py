@@ -441,9 +441,15 @@ class RagService:
         """Every indexed chunk (used by the evaluation tools)."""
         return self.store.all_chunks()
 
-    # ---- question answering ----------------------------------------------
-
     # ---- flashcards ------------------------------------------------------
+
+    def cards_model(self) -> str:
+        """The model that writes cards: the recommended one, or the chat model without it."""
+        wanted = self.settings.cards_model
+        installed = self.llm.list_models()
+        if wanted in installed or f"{wanted}:latest" in installed:
+            return wanted
+        return self.settings.llm_model
 
     def draft_cards(
         self,
@@ -455,13 +461,16 @@ class RagService:
         """Draft about `count` flashcards, spread over the files and their pages.
 
         Yields the outcome of one passage at a time, since the model needs a while for each.
+        Without `model`, `cards_model` chooses.
         """
         chunks = self.indexed_chunks()
         if sources is not None:
             wanted = set(sources)
             chunks = [chunk for chunk in chunks if chunk.source in wanted]
-        llm = self.llm.with_model(model) if model else self.llm
+        llm = self.llm.with_model(model or self.cards_model())
         yield from CardGenerator(llm, self.embedder).generate(spread(chunks, seed), count)
+
+    # ---- question answering ----------------------------------------------
 
     def ask(
         self,

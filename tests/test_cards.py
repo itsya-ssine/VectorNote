@@ -10,7 +10,7 @@ import httpx
 import pytest
 
 from tests.fakes import FakeLLM
-from vectornote.cards import CardDraft, CardGenerator, spread
+from vectornote.cards import CardDraft, CardGenerator, has_fragile_numbers, spread
 from vectornote.cards.generate import SCHEMA, check
 from vectornote.cli import main
 from vectornote.config import Settings
@@ -72,6 +72,22 @@ def _card(**changes: str) -> dict[str, str]:
 )
 def test_cards_are_checked(changes: dict[str, str], reason: str | None) -> None:
     assert check(CardDraft(**_card(**changes), source="os.md", page=1), PASSAGE) == reason
+
+
+@pytest.mark.parametrize(
+    ("answer", "fragile"),
+    [
+        ("It radiates 385x1024 joules per second.", True),
+        ("About 6.02 × 1023 particles.", True),
+        ("The energy is E = mc2.", True),
+        ("Around 299,792,458 metres.", True),
+        ("Python 3 was released in 2008.", False),
+        ("A block has 1024 bytes.", False),
+    ],
+)
+def test_formulas_and_large_numbers_are_pointed_out(answer: str, fragile: bool) -> None:
+    card = CardDraft(**_card(answer=answer), source="a.pdf", page=1)
+    assert has_fragile_numbers(card) is fragile
 
 
 def test_a_question_is_only_asked_once() -> None:
@@ -156,6 +172,18 @@ def test_generate_saves_the_cards(llm: FakeLLM, capsys: pytest.CaptureFixture[st
 
     assert main(command) == 2  # never overwrites by itself
     assert main([*command, "--force"]) == 0
+
+
+def test_the_recommended_model_is_used_when_installed(
+    llm: FakeLLM, capsys: pytest.CaptureFixture[str]
+) -> None:
+    command = ["cards", "generate", "-n", "1", "--force"]
+    assert main(command) == 0
+    assert "not installed" not in capsys.readouterr().out
+    llm.installed = ["llama3.2:3b"]
+    assert main(command) == 0
+    assert "ollama pull qwen2.5:7b" in capsys.readouterr().out
+    assert llm.models == ["qwen2.5:7b", "llama3.2:3b"]
 
 
 def test_generate_keeps_what_was_made_before_a_failure(
