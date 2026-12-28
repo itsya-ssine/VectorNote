@@ -1,13 +1,17 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Chat } from "./components/Chat";
 import { ChatList } from "./components/ChatList";
 import { DemoBanner } from "./components/DemoBanner";
+import { Fallback } from "./components/Fallback";
 import { Sidebar } from "./components/Sidebar";
 import { ModelPicker } from "./components/ModelPicker";
 import { DEMO_MODE } from "./lib/api";
-import type { Mode } from "./lib/types";
+import type { Mode, Source } from "./lib/types";
 import { useChats } from "./lib/useChats";
 import { useModels } from "./lib/useModels";
+
+// The PDF renderer is large, so it loads when a file is opened. The demo has no files.
+const FileViewer = DEMO_MODE ? null : lazy(() => import("./components/FileViewer"));
 
 export default function App() {
   const [documents, setDocuments] = useState<string[]>([]);
@@ -27,6 +31,18 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, [navOpen, closeNav]);
 
+  const [viewing, setViewing] = useState<Source | null>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  const openSource = useCallback((source: Source, button: HTMLElement) => {
+    opener.current = button;
+    setViewing({ ...source }); // a new object, so opening the same passage again goes back to it
+  }, []);
+  const closeSource = useCallback(() => setViewing(null), []);
+  // Once the file is closed, the keyboard continues where it was opened.
+  useEffect(() => {
+    if (viewing === null) opener.current?.focus({ preventScroll: true });
+  }, [viewing]);
+
   const onDocumentsChange = useCallback((names: string[]) => {
     setDocuments(names);
     setDocumentsLoaded(true);
@@ -41,7 +57,7 @@ export default function App() {
   return (
     <div className="shell">
       {DEMO_MODE && <DemoBanner />}
-      <div className="layout">
+      <div className={`layout${viewing ? " viewing" : ""}`}>
         <Sidebar
           open={navOpen}
           onClose={closeNav}
@@ -87,8 +103,16 @@ export default function App() {
             sources={sources}
             hasDocuments={documentsLoaded ? documents.length > 0 : undefined}
             onOpenNav={() => setNavOpen(true)}
+            onOpenSource={FileViewer ? openSource : undefined}
           />
         </main>
+        {FileViewer && viewing && (
+          <Fallback fallback={null}>
+            <Suspense fallback={<aside className="viewer" aria-busy="true" />}>
+              <FileViewer source={viewing} onClose={closeSource} />
+            </Suspense>
+          </Fallback>
+        )}
       </div>
     </div>
   );

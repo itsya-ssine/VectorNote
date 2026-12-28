@@ -12,7 +12,7 @@ import {
 import { MAX_HISTORY, askStream, isAbort, searchPassages } from "../lib/api";
 import { downloadMarkdown } from "../lib/export";
 import { newId } from "../lib/id";
-import type { ChatMessage, ChatTurn, Mode } from "../lib/types";
+import type { ChatMessage, ChatTurn, Mode, Source } from "../lib/types";
 import { answerForClipboard, sourceDomId } from "../lib/answer";
 import { AnswerText } from "./AnswerText";
 import { CopyButton } from "./CopyButton";
@@ -60,6 +60,8 @@ interface Props {
   hasDocuments?: boolean;
   /** Opens the document sidebar (small screens only). */
   onOpenNav: () => void;
+  /** Opens the file of a passage; undefined in the demo, which has no files. */
+  onOpenSource?: (source: Source, button: HTMLElement) => void;
 }
 
 function historyOf(messages: ChatMessage[]): ChatTurn[] {
@@ -98,6 +100,7 @@ export function Chat({
   sources,
   hasDocuments,
   onOpenNav,
+  onOpenSource,
 }: Props) {
   const [messages, setMessages] = useState<ChatMessage[]>(initialMessages);
   const [input, setInput] = useState("");
@@ -143,6 +146,7 @@ export function Chat({
         e.preventDefault();
         field.current?.focus();
       } else if (e.key === "Escape" && abort.current) {
+        e.preventDefault();
         abort.current.abort();
       } else if (e.altKey && e.code === "KeyN") {
         e.preventDefault();
@@ -403,6 +407,7 @@ export function Chat({
                           id={sourceDomId(m.id, s.number)}
                           source={s}
                           highlighted={highlight?.messageId === m.id && highlight.number === s.number}
+                          onOpen={onOpenSource}
                         />
                       ))}
                     </ul>

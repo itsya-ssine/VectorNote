@@ -23,12 +23,14 @@ const assets = readdirSync(join(dist, "assets")).filter((f) => f.endsWith(".js")
 if (assets.length === 0) problems.push("no JavaScript bundle in dist/assets");
 for (const file of assets) {
   const js = readFileSync(join(dist, "assets", file), "utf8");
-  for (const forbidden of ["vectornote serve", "localhost:8000", "/ask/stream"]) {
+  for (const forbidden of ["vectornote serve", "localhost:8000", "/ask/stream", "/files/"]) {
     if (js.includes(forbidden)) problems.push(`${file} contains "${forbidden}": not built in demo mode`);
   }
 }
 const hasDemo = (f) => readFileSync(join(dist, "assets", f), "utf8").includes("operating-systems-lecture-05.pdf");
 if (!assets.some(hasDemo)) problems.push("the bundle has no demo documents");
+
+if (existsSync(join(dist, "pdfjs"))) problems.push("dist/pdfjs is only for the file viewer, which the demo does not have");
 
 // The deployment config must be valid and keep the build output where Vercel looks for it.
 try {
