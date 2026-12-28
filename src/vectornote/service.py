@@ -10,6 +10,7 @@ import hashlib
 import re
 import tempfile
 import threading
+import unicodedata
 from collections.abc import Generator, Iterator, Sequence
 from contextlib import closing
 from dataclasses import dataclass
@@ -52,6 +53,7 @@ IngestStatus = Literal["added", "updated", "unchanged", "empty", "failed", "remo
 _UNSAFE = re.compile(r"[^\w .()\-]")
 # File systems limit a name to 255 bytes; stay well below it.
 MAX_NAME_BYTES = 200
+MAX_COURSE_BYTES = 100
 
 
 @dataclass(frozen=True)
@@ -86,6 +88,10 @@ class DocumentStatus:
     size_bytes: int | None  # None: indexed, but the file is not in the data directory
     chunks: int  # 0: not indexed
 
+    @property
+    def course(self) -> str | None:
+        return course_of(self.name)
+
 
 @dataclass(frozen=True)
 class IngestResult:
@@ -102,6 +108,27 @@ def safe_filename(name: str) -> str:
     base = Path(name.replace("\\", "/")).name
     base = _UNSAFE.sub("_", base).strip(" .")
     return _shorten(base) or "upload"
+
+
+def safe_course(name: str) -> str:
+    """Reduce a course name to a safe folder name. Raises `ValueError` if nothing is left."""
+    cleaned = _UNSAFE.sub("_", unicodedata.normalize("NFC", name)).strip(" .")
+    cleaned = cleaned.encode()[:MAX_COURSE_BYTES].decode(errors="ignore").strip(" .")
+    if not cleaned:
+        raise ValueError(f"Invalid course name '{name}'")
+    return cleaned
+
+
+def _same_name(a: str, b: str) -> bool:
+    return (
+        unicodedata.normalize("NFC", a).casefold() == unicodedata.normalize("NFC", b).casefold()
+    )
+
+
+def course_of(name: str) -> str | None:
+    """The course of a document: the first folder of its name, if it is in one."""
+    folder, slash, _ = name.partition("/")
+    return folder if slash else None
 
 
 def _is_relative_document_name(name: str) -> bool:
@@ -254,10 +281,31 @@ class RagService:
             for name in stale:
                 yield IngestResult(name, "removed")
 
-    def ingest_upload(self, filename: str, content: bytes) -> IngestResult:
-        """Save an uploaded file into the data directory and ingest it.
+    def _name_in_course(self, filename: str, course: str | None) -> str:
+        """The document name of a file in a course, or outside any course for a blank one."""
+        if course is None or not course.strip():
+            return filename
+        # A folder that exists is used as it is named, whatever characters it has. "networks" is
+        # the course "Networks", also where the file system would keep both apart.
+        data_dir = self.settings.data_dir
+        folders = [p.name for p in data_dir.iterdir() if p.is_dir()] if data_dir.is_dir() else []
+        for wanted in (course.strip(), safe_course(course)):
+            if wanted in folders:
+                return f"{wanted}/{filename}"
+            for folder in sorted(folders):
+                if _same_name(folder, wanted):
+                    return f"{folder}/{filename}"
+        if (data_dir / wanted).exists():
+            raise ValueError(f"Invalid course name '{course}': a file has this name")
+        return f"{wanted}/{filename}"
 
-        The file only replaces an existing one if it ingests successfully.
+    def ingest_upload(
+        self, filename: str, content: bytes, course: str | None = None
+    ) -> IngestResult:
+        """Save an uploaded file into the data directory (in a course) and ingest it.
+
+        The file only replaces an existing one if it ingests successfully. Raises `ValueError`
+        when the course name cannot be used.
         """
         name = safe_filename(filename)
         suffix = Path(name).suffix.lower()
@@ -265,6 +313,8 @@ class RagService:
             supported = ", ".join(sorted(SUPPORTED_EXTENSIONS))
             raise UnsupportedFileTypeError(f"Unsupported file type '{suffix}' (use {supported})")
 
+        name = self._name_in_course(name, course)
+        target = self._document_path(name)
         data_dir = self.settings.data_dir
         data_dir.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(
@@ -274,10 +324,36 @@ class RagService:
         temp = Path(handle.name)
         try:
             result = self.ingest_path(temp, source=name, require_text=True)
-            temp.replace(data_dir / name)
+            target.parent.mkdir(exist_ok=True)
+            temp.replace(target)
             return result
         finally:
             temp.unlink(missing_ok=True)
+
+    def move_document(self, name: str, course: str | None) -> str:
+        """Move a file into a course, or out of any course for None. Returns its new name.
+
+        The file is indexed under the new name first, so a failure leaves everything as it was.
+        Raises `FileNotFoundError` when there is no such file, `FileExistsError` when the course
+        already has one of this name, and `ValueError` for a name that cannot be used.
+        """
+        path = self.document_file(name)
+        new_name = self._name_in_course(path.name, course)
+        if new_name == name:
+            return name
+        target = self._document_path(new_name)
+        if target.exists() or new_name in self.indexed_sources():
+            raise FileExistsError(new_name)
+        self.ingest_path(path, source=new_name)
+        with self._lock:
+            try:
+                target.parent.mkdir(exist_ok=True)
+                path.rename(target)
+            except OSError:
+                self.store.delete_by_source(new_name)
+                raise
+            self.store.delete_by_source(name)
+        return new_name
 
     def _document_path(self, name: str) -> Path:
         """Where the document `name` is in the data directory, whether or not it exists.
