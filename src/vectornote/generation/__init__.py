@@ -2,6 +2,7 @@
 
 from vectornote.generation.ollama_client import (
     ChatModel,
+    JsonModel,
     OllamaClient,
     OllamaError,
     OllamaModelNotFoundError,
@@ -11,6 +12,7 @@ from vectornote.generation.ollama_client import (
 
 __all__ = [
     "ChatModel",
+    "JsonModel",
     "OllamaClient",
     "OllamaError",
     "OllamaModelNotFoundError",
