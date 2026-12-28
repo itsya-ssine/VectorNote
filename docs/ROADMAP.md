@@ -128,6 +128,12 @@ Phases 1 to 3 give you a working terminal tool, which is the core of the project
   - [x] Screenshot of the web UI (`docs/assets/screenshot.png`) shown at the top of the README. A video demo was dropped on purpose: the live demo on Vercel already lets anyone try the UI.
   - [x] Push the `v1.0.0` tag, make the packages public, fill in the repository About box (checklist in `docs/RELEASE.md`).
 
+## After 1.0
+
+- [x] **1.1:** saved chats, Markdown answers, model picker, search without the model
+- [x] **1.2:** file viewer with highlighted passages, courses
+- [ ] **2.0:** flashcards and quizzes
+
 ## Git workflow for every task
 
 ```bash

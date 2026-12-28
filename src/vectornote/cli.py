@@ -37,7 +37,7 @@ from vectornote.ingestion.loaders import (
 )
 from vectornote.models import AskResult, ChatTurn, Document, SearchResult
 from vectornote.retrieval import MODES
-from vectornote.service import IngestResult, QueryEvent, RagService, TokenEvent
+from vectornote.service import IngestResult, QueryEvent, RagService, TokenEvent, course_of
 from vectornote.store import EmbeddingModelMismatchError
 
 
@@ -112,12 +112,24 @@ def build_parser() -> argparse.ArgumentParser:
     chat.add_argument(
         "--source", action="append", dest="sources", help="only use this file (repeatable)"
     )
+    chat.add_argument(
+        "--course",
+        action="append",
+        dest="courses",
+        help="only use the files of this course, a folder in the data directory (repeatable)",
+    )
     chat.add_argument("--mode", choices=MODES, default=None, help="vector, bm25 or hybrid")
     ask = sub.add_parser("ask", help="Ask a question and get a cited answer.")
     ask.add_argument("question")
     ask.add_argument("-k", "--top-k", type=int, default=None, help="passages given to the model")
     ask.add_argument(
         "--source", action="append", dest="sources", help="only use this file (repeatable)"
+    )
+    ask.add_argument(
+        "--course",
+        action="append",
+        dest="courses",
+        help="only use the files of this course, a folder in the data directory (repeatable)",
     )
     ask.add_argument("--mode", choices=MODES, default=None, help="vector, bm25 or hybrid")
     ask.add_argument(
@@ -128,6 +140,12 @@ def build_parser() -> argparse.ArgumentParser:
     search.add_argument("-k", "--top-k", type=int, default=None, help="number of results")
     search.add_argument(
         "--source", action="append", dest="sources", help="only search this file (repeatable)"
+    )
+    search.add_argument(
+        "--course",
+        action="append",
+        dest="courses",
+        help="only search the files of this course, a folder in the data directory (repeatable)",
     )
     search.add_argument(
         "--mode",
@@ -231,6 +249,7 @@ def _search(
     query: str,
     top_k: int | None,
     sources: list[str] | None,
+    courses: list[str] | None,
     min_score: float | None,
     mode: str | None,
     full: bool,
@@ -239,13 +258,8 @@ def _search(
     if service.index_size() == 0:
         print("The index is empty. Run `vectornote ingest` first.", file=sys.stderr)
         return 1
-    indexed = service.indexed_sources()
-    unknown = [name for name in sources or [] if name not in indexed]
-    if unknown:
-        print(f"error: not indexed: {', '.join(unknown)}", file=sys.stderr)
-        print(f"indexed files: {', '.join(indexed)}", file=sys.stderr)
-        return 2
     try:
+        sources = _scope(service, sources, courses)
         results = service.search(query, top_k, sources, min_score, mode)
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
@@ -262,15 +276,29 @@ def _search(
     return 0
 
 
-def _check_sources(service: RagService, sources: list[str] | None) -> int | None:
-    """Return an exit code if a requested source is not indexed, else None."""
+def _scope(
+    service: RagService, sources: list[str] | None, courses: list[str] | None
+) -> list[str] | None:
+    """The files to search: those named and those of the courses, or None for all.
+
+    Raises `ValueError` for a file or course that is not indexed.
+    """
+    if not sources and not courses:
+        return None
     indexed = service.indexed_sources()
     unknown = [name for name in sources or [] if name not in indexed]
-    if not unknown:
-        return None
-    print(f"error: not indexed: {', '.join(unknown)}", file=sys.stderr)
-    print(f"indexed files: {', '.join(indexed)}", file=sys.stderr)
-    return 2
+    if unknown:
+        raise ValueError(
+            f"not indexed: {', '.join(unknown)}\nindexed files: {', '.join(indexed)}"
+        )
+    known = sorted({course for name in indexed if (course := course_of(name))})
+    unknown = [name for name in courses or [] if name not in known]
+    if unknown:
+        raise ValueError(
+            f"no such course: {', '.join(unknown)}\ncourses: {', '.join(known) or '(none)'}"
+        )
+    in_courses = [name for name in indexed if course_of(name) in (courses or [])]
+    return sorted({*(sources or []), *in_courses})
 
 
 def _print_sources(result: AskResult) -> None:
@@ -286,15 +314,14 @@ def _ask(
     question: str,
     top_k: int | None,
     sources: list[str] | None,
+    courses: list[str] | None,
     mode: str | None,
     stream: bool,
 ) -> int:
     service = RagService(Settings())
-    if service.index_size() > 0:
-        failure = _check_sources(service, sources)
-        if failure is not None:
-            return failure
     try:
+        if service.index_size() > 0:
+            sources = _scope(service, sources, courses)
         result = _answer(service, question, top_k, sources, mode, stream)
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
@@ -341,14 +368,21 @@ def _answer(
     raise RuntimeError("the answer stream ended without a result")
 
 
-def _chat(top_k: int | None, sources: list[str] | None, mode: str | None) -> int:
+def _chat(
+    top_k: int | None,
+    sources: list[str] | None,
+    courses: list[str] | None,
+    mode: str | None,
+) -> int:
     service = RagService(Settings())
     if service.index_size() == 0:
         print("The index is empty. Run `vectornote ingest` first.", file=sys.stderr)
         return 1
-    failure = _check_sources(service, sources)
-    if failure is not None:
-        return failure
+    try:
+        sources = _scope(service, sources, courses)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
     print("VectorNote chat. Ask about your documents.")
     print("Follow-up questions work. /reset forgets the conversation, /exit quits.\n")
     history: list[ChatTurn] = []
@@ -554,7 +588,13 @@ def _run(args: argparse.Namespace) -> int:
         return _ingest(args.paths, args.force, args.prune)
     if args.command == "search":
         return _search(
-            args.query, args.top_k, args.sources, args.min_score, args.mode, args.full
+            args.query,
+            args.top_k,
+            args.sources,
+            args.courses,
+            args.min_score,
+            args.mode,
+            args.full,
         )
     if args.command == "eval":
         if args.eval_command == "scaffold":
@@ -563,10 +603,15 @@ def _run(args: argparse.Namespace) -> int:
             return _eval_run(args)
         return _eval_check(args.path)
     if args.command == "chat":
-        return _chat(args.top_k, args.sources, args.mode)
+        return _chat(args.top_k, args.sources, args.courses, args.mode)
     if args.command == "ask":
         return _ask(
-            args.question, args.top_k, args.sources, args.mode, not args.no_stream
+            args.question,
+            args.top_k,
+            args.sources,
+            args.courses,
+            args.mode,
+            not args.no_stream,
         )
     if args.command == "inspect":
         return _inspect(args.path, args.chars, args.chunks)

@@ -4,7 +4,7 @@ Overview:
 
 ```mermaid
 flowchart LR
-    UI["React UI (web/)<br/>live mode, or canned demo"] --> API["FastAPI<br/>/ingest /documents /ask /ask/stream"]
+    UI["React UI (web/)<br/>live mode, or canned demo"] --> API["FastAPI<br/>/ingest /documents /files /ask /ask/stream"]
     CLI["CLI<br/>ingest, search, ask, chat"] --> SVC["RagService"]
     API --> SVC
     SVC --> ING["Ingestion<br/>load, clean, chunk"]
@@ -97,6 +97,8 @@ replace an existing file once they ingest successfully.
 | GET | `/health` | done |
 | GET | `/documents` | done (files in `data/` and everything indexed) |
 | POST | `/documents/index` | done (index files copied in by hand) |
+| POST | `/documents/move` | done (to another course) |
+| GET | `/files/{name}` | done (the original file, for the viewer) |
 | DELETE | `/documents/{name}` | done |
 | POST | `/ingest` | done |
 | POST | `/search` | done (passages only, no model) |
@@ -107,6 +109,20 @@ replace an existing file once they ingest successfully.
 
 `api/origins.py` refuses requests from other websites (unknown `Host` or foreign `Origin`), since
 the API has no login.
+
+## Courses
+
+A course is the first folder of a document's name, so there is nothing to store: `course_of` reads it
+from the name, in the API and the CLI. Searching a course means passing its files as `sources`.
+Moving a file changes its name, and with it the chunk IDs, so `move_document` indexes the file under
+the new name, renames it, and only then drops the old chunks.
+
+## File viewer
+
+`GET /files/{name}` returns the original file. The web UI draws PDFs with pdf.js, one page at a time,
+and lays the page's text over it, invisible. The index holds cleaned text, so `web/src/lib/passage.ts`
+compares letters and digits only (no spacing, ligatures, accents or hyphens). It looks for the whole
+passage, then for its lines one by one, and gives up when it finds less than half of it.
 
 ## Saved chats
 

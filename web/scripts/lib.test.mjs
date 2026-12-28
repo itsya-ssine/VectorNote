@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { splitAnswer } from "../src/lib/answer.ts";
+import { groupByCourse, listCourses, nameInCourse, searchScope } from "../src/lib/courses.ts";
 import { chatTitle, chatToMarkdown } from "../src/lib/export.ts";
 import { normalizeMath } from "../src/lib/math.ts";
 import { findPassage } from "../src/lib/passage.ts";
@@ -86,4 +87,23 @@ test("a passage that is not on the page is not highlighted", () => {
   assert.deepEqual(found(["Common line here"], "Common line here\n" + "missing words ".repeat(5)), []);
   assert.deepEqual(found(["abc"], "--- ..."), []);
   assert.deepEqual(found([], "text"), []);
+});
+
+const doc = (name) => ({ name, course: name.includes("/") ? name.split("/")[0] : null });
+const docs = ["os.md", "Week 10/a.md", "Week 2/b.md", "Week 2/sub/c.md"].map(doc);
+
+test("documents are grouped by course, the others last", () => {
+  assert.deepEqual(listCourses(docs), ["Week 2", "Week 10"]);
+  assert.deepEqual(
+    groupByCourse(docs).map((g) => [g.course, g.docs.map(nameInCourse)]),
+    [["Week 2", ["b.md", "sub/c.md"]], ["Week 10", ["a.md"]], [null, ["os.md"]]],
+  );
+  assert.deepEqual(groupByCourse([]), []);
+});
+
+test("a course and unticked files both narrow the search", () => {
+  assert.equal(searchScope(docs, [], null), undefined);
+  assert.deepEqual(searchScope(docs, ["os.md"], null), docs.slice(1).map((d) => d.name));
+  assert.deepEqual(searchScope(docs, ["Week 2/b.md"], "Week 2"), ["Week 2/sub/c.md"]);
+  assert.deepEqual(searchScope([], [], "Week 2"), []);
 });
