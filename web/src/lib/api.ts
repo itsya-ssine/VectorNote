@@ -3,10 +3,12 @@ import { newId } from "./id";
 import { parseSse } from "./sse";
 import type {
   AskResult,
+  CardRun,
   ChatMessage,
   ChatSummary,
   ChatTurn,
   DocumentInfo,
+  Flashcard,
   IndexedFile,
   IngestResult,
   ModelsInfo,
@@ -392,3 +394,32 @@ export async function deleteDocument(name: string): Promise<void> {
   }
   if (!res.ok) throw await failure(res);
 }
+
+// ---- flashcards ----------------------------------------------------------
+// The demo does not have them, so none of these is called there.
+
+export type CardChange = Partial<Pick<Flashcard, "status" | "question" | "answer">>;
+
+export const listCards = () => request<Flashcard[]>("/cards");
+
+/** The approved cards to review now, those that are due first. */
+export const listDueCards = (course: string | null) =>
+  request<Flashcard[]>(`/cards/due${course === null ? "" : `?course=${encodeURIComponent(course)}`}`);
+
+export const updateCard = (id: number, change: CardChange) =>
+  request<Flashcard>(`/cards/${id}`, jsonBody("PATCH", change));
+
+export const removeCard = (id: number) => request<void>(`/cards/${id}`, { method: "DELETE" });
+
+/** `rating` goes from 1 (again) to 4 (easy). */
+export const reviewCard = (id: number, rating: number) =>
+  request<Flashcard>(`/cards/${id}/review`, jsonBody("POST", { rating }));
+
+/** Starts making cards in the background; `getCardRun` has the progress. */
+export const generateCards = (count: number, sources?: string[]) =>
+  request<CardRun>("/cards/generate", jsonBody("POST", { count, sources }));
+
+export const getCardRun = () => request<CardRun | null>("/cards/generate");
+
+export const stopCardRun = () =>
+  request<CardRun | null>("/cards/generate", { method: "DELETE" });

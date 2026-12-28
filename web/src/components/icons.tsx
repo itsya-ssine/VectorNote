@@ -152,3 +152,16 @@ export const ArrowDownIcon = (p: IconProps) => (
     <path d="M12 5v14m0 0l-5-5m5 5l5-5" />
   </Icon>
 );
+
+export const ChatIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-8l-4 4v-4H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z" />
+  </Icon>
+);
+
+export const CardsIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <rect x="3" y="8" width="14" height="11" rx="2" />
+    <path d="M7 5h12a2 2 0 0 1 2 2v8" />
+  </Icon>
+);

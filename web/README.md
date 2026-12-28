@@ -26,6 +26,9 @@ Two modes, one codebase:
   opened. `vite.config.ts` copies the fonts and decoders of pdf.js to `/pdfjs/`, so it works offline. The
   demo has no files and leaves all of it out.
 - **Courses** (`lib/courses.ts`): grouping, and which files a question searches.
+- **Flashcards** (`components/Cards.tsx`, `lib/useCards.ts`): Study, Drafts and Approved. The progress of a run
+  is asked for every 3 seconds, and the due cards every minute. The chat stays mounted behind this screen, so
+  that an answer keeps coming in. The demo leaves all of it out.
 - **Ask or Search:** Search lists passages from `/search`. Those messages are not sent to the model later.
 - **Model** (`lib/useModels.ts`): the list comes from `GET /models` and is refreshed when the window gets focus.
 - **Copy:** each answer has a Copy button that copies the text followed by its list of sources
@@ -57,6 +60,8 @@ The topics live in `src/lib/demo.ts`; add one by copying an entry of `TOPICS`.
 |---|---|
 | `/` | Focus the question field (when you are not typing) |
 | `Enter` | Send the question |
+| `Space` | Flashcards: show the answer |
+| `1` to `4` | Flashcards: rate it from Again to Easy |
 | `Esc` | Stop the answer being written; closes the documents drawer on small screens |
 | `Alt` + `N` | Start a new chat |
 

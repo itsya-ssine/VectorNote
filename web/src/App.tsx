@@ -4,16 +4,20 @@ import { ChatList } from "./components/ChatList";
 import { DemoBanner } from "./components/DemoBanner";
 import { Fallback } from "./components/Fallback";
 import { Sidebar } from "./components/Sidebar";
+import { CardsIcon, ChatIcon } from "./components/icons";
 import { ModelPicker } from "./components/ModelPicker";
 import { DEMO_MODE } from "./lib/api";
 import { listCourses, searchScope } from "./lib/courses";
 import { loadCourse, storeCourse } from "./lib/storage";
 import type { DocumentInfo, Mode, Source } from "./lib/types";
+import { useCards } from "./lib/useCards";
 import { useChats } from "./lib/useChats";
 import { useModels } from "./lib/useModels";
 
 // The PDF renderer is large, so it loads when a file is opened. The demo has no files.
 const FileViewer = DEMO_MODE ? null : lazy(() => import("./components/FileViewer"));
+// The demo has no model to make cards with.
+const Cards = DEMO_MODE ? null : lazy(() => import("./components/Cards"));
 
 export default function App() {
   const [documents, setDocuments] = useState<DocumentInfo[]>([]);
@@ -23,6 +27,7 @@ export default function App() {
   const [mode, setMode] = useState<Mode>("ask");
   const { chats, session, error, start, open, save, remove } = useChats();
   const { models, current: model, pick, refresh: refreshModels } = useModels();
+  const [view, setView] = useState<"chat" | "cards">("chat");
   const [navOpen, setNavOpen] = useState(false);
   const closeNav = useCallback(() => setNavOpen(false), []);
   useEffect(() => {
@@ -66,6 +71,12 @@ export default function App() {
     () => searchScope(documents, excluded, course),
     [documents, excluded, course],
   );
+  const cards = useCards(course);
+  const show = (next: typeof view) => {
+    if (next !== view) closeSource();
+    setView(next);
+    closeNav();
+  };
 
   return (
     <div className="shell">
@@ -79,13 +90,29 @@ export default function App() {
           course={course}
           onDocumentsChange={onDocumentsChange}
         >
+          {Cards && (
+            <nav className="views" aria-label="Screens">
+              <button aria-current={view === "chat" ? "page" : undefined} onClick={() => show("chat")}>
+                <ChatIcon />
+                Chat
+              </button>
+              <button
+                aria-current={view === "cards" ? "page" : undefined}
+                onClick={() => show("cards")}
+              >
+                <CardsIcon />
+                Flashcards
+                {cards.due.length > 0 && <span className="count">{cards.due.length} due</span>}
+              </button>
+            </nav>
+          )}
           <ChatList
             chats={chats}
-            current={session.id}
+            current={view === "chat" ? session.id : ""}
             error={error}
             onOpen={(id) => {
               if (id !== session.id) void open(id);
-              closeNav();
+              show("chat");
             }}
             onDelete={(id) => {
               remove(id);
@@ -94,8 +121,10 @@ export default function App() {
           />
         </Sidebar>
         {navOpen && <div className="backdrop" onClick={closeNav} aria-hidden="true" />}
-        <main className="main">
+        {/* Hidden instead of removed, so that an answer keeps coming in meanwhile. */}
+        <main className="main" hidden={view !== "chat"}>
           <Chat
+            active={view === "chat"}
             key={session.id}
             initialMessages={session.messages}
             onSave={(messages) => save(session.id, messages)}
@@ -123,6 +152,24 @@ export default function App() {
             onOpenSource={FileViewer ? openSource : undefined}
           />
         </main>
+        {Cards && view === "cards" && (
+          <main className="main">
+            <Fallback fallback={<p className="cards status failed">Could not show the cards.</p>}>
+              <Suspense fallback={<section className="chat" aria-busy="true" />}>
+                <Cards
+                  state={cards}
+                  sources={sources}
+                  courses={courses}
+                  course={course}
+                  onCourseChange={pickCourse}
+                  hasDocuments={documentsLoaded ? documents.length > 0 : undefined}
+                  onOpenNav={() => setNavOpen(true)}
+                  onOpenSource={FileViewer ? openSource : undefined}
+                />
+              </Suspense>
+            </Fallback>
+          </main>
+        )}
         {FileViewer && viewing && (
           <Fallback fallback={null}>
             <Suspense fallback={<aside className="viewer" aria-busy="true" />}>
