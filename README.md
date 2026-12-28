@@ -18,7 +18,7 @@ Offline, privacy-first RAG study assistant. Ingest your semester PDFs, slides an
 
 ## Status
 
-Version 1.1. The full question-answering pipeline works from the command line, the API and a web UI: ingest, hybrid search, and cited answers from a local LLM through Ollama. The evaluation harness, a 46-question evaluation set and the benchmarks (retrieval, chunk sizes, answers) are done (see [Evaluation](#evaluation)), and the web UI is feature complete (see [Web UI](#web-ui)). The public demo is live. What is left are the limits listed under [Limitations](#limitations). See the [roadmap](#roadmap).
+Version 1.2. The full question-answering pipeline works from the command line, the API and a web UI: ingest, hybrid search, and cited answers from a local LLM through Ollama. The evaluation harness, a 46-question evaluation set and the benchmarks (retrieval, chunk sizes, answers) are done (see [Evaluation](#evaluation)), and the web UI is feature complete (see [Web UI](#web-ui)). The public demo is live. What is left are the limits listed under [Limitations](#limitations). See the [roadmap](#roadmap).
 
 | Works today |
 |---|
@@ -30,6 +30,8 @@ Version 1.1. The full question-answering pipeline works from the command line, t
 | Streaming answers word by word (CLI and Server-Sent Events) |
 | Conversation memory: follow-ups like "explain that more" are rewritten before searching (`chat`) |
 | Saved chats in the web UI, with Markdown export |
+| File viewer: a cited passage opens on its page, highlighted (PDF, Markdown and text) |
+| Courses: a folder in `data/` is a course, to group documents and search only those |
 | Search without the model: the matching passages in milliseconds |
 | Choose any installed Ollama model per question |
 | FastAPI endpoints for upload (size-limited, safe file names), listing, delete, health and questions |
@@ -105,6 +107,8 @@ uv run vectornote ask "What are the four conditions for deadlock?"
 uv run vectornote chat
 ```
 
+**Courses:** a folder in `data/` is a course (`data/networks/lecture-1.pdf`). Add `--course networks` to `search`, `ask` or `chat` to use only its files.
+
 The first `ingest` downloads the embedding model once (about 90 MB) into the Hugging Face cache. After that you can set `HF_HUB_OFFLINE=1` to guarantee nothing touches the network.
 
 ### Run everything with Docker
@@ -124,7 +128,7 @@ mkdir -p data && curl -O https://raw.githubusercontent.com/itsya-ssine/VectorNot
 docker compose -f docker-compose.prebuilt.yml up
 ```
 
-`VECTORNOTE_VERSION=1.1.0` pins a release (the default is the latest). The images are built for amd64 (Intel and AMD); on Apple Silicon Docker runs them through emulation, or you can build natively with `docker compose up --build`.
+`VECTORNOTE_VERSION=1.2.0` pins a release (the default is the latest). The images are built for amd64 (Intel and AMD); on Apple Silicon Docker runs them through emulation, or you can build natively with `docker compose up --build`.
 
 - **Your documents:** drop files into `data/` (it is mounted into the container) or upload them in the UI. Files you copied by hand show as "Not indexed" in the UI: press **Index now**, or run `docker compose exec api vectornote ingest`.
 - **Your data stays here:** `data/` is a folder on your machine, the index lives in the `chroma` volume, your saved chats in the `chats` volume, and the models in the `ollama` volume. The image never contains your documents (only `src/` and the lock file are copied into the build), and the embedding model is baked in at build time, so the API container runs with `HF_HUB_OFFLINE=1`.
@@ -163,34 +167,38 @@ The React UI talks to the API and works on desktop and phone-sized screens. More
 - **Search:** switch from Ask to Search to see the matching passages at once, without waiting for the model.
 - **Model:** pick any installed Ollama model; the choice is remembered in your browser. Ollama's cloud models are not offered, since they would send your passages away. If Ollama is not running, the UI says so.
 - **Citations:** the `[1]` markers are buttons that open the sources, scroll to the passage and highlight it. Each answer and each passage has a copy button.
+- **Open page:** every passage opens the file it came from next to the chat, on the right page and with the passage highlighted. PDFs can be paged through and zoomed. If the file was moved or deleted since, you see the saved passage instead.
+- **Courses:** documents are grouped by course, which is a folder in `data/`. Pick a course next to the question box to search only its documents, tick or untick a whole course, upload into one ("Add to"), or move a file with the folder button. Folders inside a course belong to that course.
 - **Documents:** upload several files at once with per-file progress, remove a file and its passages, index files that were copied into `data/` by hand, and untick a document to leave it out of the search.
 - **States:** an empty index explains how to add a document, failed answers have a "Try again" button, and "I couldn't find it" replies are styled as refusals.
 - **Demo:** the same UI runs as a static site with canned answers (seven topics, follow-ups, refusals) and no backend. It is live at https://vector-note.vercel.app/, built from `web/` and deployed to Vercel; see [web/README.md](web/README.md#deploy-the-demo-to-vercel).
-- **Shortcuts:** `/` focuses the question, `Esc` stops the answer (or closes the drawer on small screens), `Alt+N` starts a new chat.
+- **Shortcuts:** `/` focuses the question, `Esc` stops the answer (or closes the open file, or the drawer on small screens), `Alt+N` starts a new chat.
 
 ## Command line
 
 | Command | What it does |
 |---|---|
 | `vectornote ingest [paths...] [--force] [--prune]` | Index files or folders (default: `data/`). Unchanged files are skipped, unless the chunk settings changed; `--force` re-indexes them anyway. `--prune` removes files that left `data/` from the index. |
-| `vectornote search "<question>" [-k N] [--mode vector\|bm25\|hybrid] [--source FILE] [--min-score X] [--full]` | Show the most relevant passages with score, file and page. `--source` can be repeated. `--min-score` is a minimum cosine similarity (vector and hybrid modes). In hybrid mode each result also shows its cosine and BM25 scores. |
-| `vectornote chat [-k N] [--mode ...] [--source FILE]` | Interactive conversation with your documents. Follow-ups such as "explain that more" are rewritten into standalone questions first, and the rewrite is shown as `(searching for: ...)`. `/reset` forgets the conversation, `/exit` quits. Needs Ollama. |
+| `vectornote search "<question>" [-k N] [--mode vector\|bm25\|hybrid] [--source FILE] [--course NAME] [--min-score X] [--full]` | Show the most relevant passages with score, file and page. `--source` and `--course` (a folder in `data/`) can be repeated and combined. `--min-score` is a minimum cosine similarity (vector and hybrid modes). In hybrid mode each result also shows its cosine and BM25 scores. |
+| `vectornote chat [-k N] [--mode ...] [--source FILE] [--course NAME]` | Interactive conversation with your documents. Follow-ups such as "explain that more" are rewritten into standalone questions first, and the rewrite is shown as `(searching for: ...)`. `/reset` forgets the conversation, `/exit` quits. Needs Ollama. |
 | `vectornote eval scaffold [-n N] [--suggest] [-o FILE]` | Draft an evaluation question file whose `expected` pages are real pages of your documents. You write the questions; `--suggest` lets the local model propose some for you to review. See [eval/README.md](eval/README.md). |
 | `vectornote eval check [FILE]` | Validate `eval/questions.jsonl` against the index: missing pages, placeholders, unanswerable questions, questions copied from the slides, balance across files. |
 | `vectornote eval run [FILE] [-k N] [--mode ...] [--rewrite] [--answers] [--judge] [--format text\|markdown] [-o FILE]` | Measure the question set: hit rate@k, MRR and search latency for vector, BM25 and hybrid, a table for tuning the relevance threshold, and with `--answers` (needs Ollama) the answer rate, correct refusals, citation correctness and keyword coverage (`--judge` adds a model's faithfulness check). Refuses to run while `eval check` reports errors. See [eval/README.md](eval/README.md). |
 | `vectornote inspect <file> [--chunks]` | Show how a file is loaded, cleaned and chunked. Use it to debug a bad PDF. |
 | `vectornote serve [--host] [--port] [--reload]` | Run the HTTP API. |
-| `vectornote ask "<question>" [-k N] [--mode ...] [--source FILE] [--no-stream]` | Answer from your documents with numbered citations, printed word by word as the model writes it, followed by the list of sources (`[1] file, p. N`). `--no-stream` waits for the whole answer. Needs Ollama. |
+| `vectornote ask "<question>" [-k N] [--mode ...] [--source FILE] [--course NAME] [--no-stream]` | Answer from your documents with numbered citations, printed word by word as the model writes it, followed by the list of sources (`[1] file, p. N`). `--no-stream` waits for the whole answer. Needs Ollama. |
 
 ## HTTP API
 
 | Method | Path | Status |
 |---|---|---|
 | `GET` | `/health` | done |
-| `GET` | `/documents` | done: files in `data/` (with its folders) and everything indexed, as `{name, size_bytes, chunks}`. `chunks` is 0 for a file that is not indexed yet; `size_bytes` is null when only the index has it |
+| `GET` | `/documents` | done: files in `data/` (with its folders) and everything indexed, as `{name, course, size_bytes, chunks}`. `course` is the first folder of the name, or null. `chunks` is 0 for a file that is not indexed yet; `size_bytes` is null when only the index has it |
 | `POST` | `/documents/index` | done: index new and changed files in `data/`; returns `{filename, status, chunks_added, error}` per file |
+| `POST` | `/documents/move` | done: `{name, course}` moves a file into a course (null: out of any course) and indexes it under its new name, returned as `{filename}`; 409 if the course already has a file of that name |
+| `GET` | `/files/{name}` | done: the original file, as a PDF or as plain text |
 | `DELETE` | `/documents/{name}` | done: remove the file from `data/` and its chunks from the index (404 if unknown); `name` can include a folder |
-| `POST` | `/ingest` | done: upload a file and index it (413 above `VECTORNOTE_MAX_UPLOAD_MB`, 415 for unsupported types, 422 for unreadable files and files without text, such as scans) |
+| `POST` | `/ingest` | done: upload a file and index it, in the course given by the optional `course` form field (413 above `VECTORNOTE_MAX_UPLOAD_MB`, 415 for unsupported types, 422 for unreadable files and files without text, such as scans) |
 | `POST` | `/ask` | done: `{question, top_k?, sources?, mode?, history?, model?}` where `model` is another installed Ollama model and `history` is the earlier messages `[{role: "user"\|"assistant", content}]` (the client sends it each time; saved chats are not used for answers). Returns `{answer, answered, standalone_question, cited, sources[]}`; 503 if Ollama is down, the connection drops, the model is missing, or the index was built with another embedding model. `sources` limits the search to those files: leave it out to search everything, while an empty list finds nothing |
 | `POST` | `/ask/stream` | done: same request as `/ask`, answered as Server-Sent Events: a `query` event (`{"question"}`) when a follow-up was rewritten, many `token` events (`{"text"}`), then `done` (same JSON as `/ask`), or `error` (`{"detail"}`) if the model fails midway. Closing the connection stops the model. |
 | `POST` | `/search` | done: `{query, top_k?, sources?, mode?}`, returns the best passages `[{number, source, page, text, score}]` without calling the model |
@@ -309,6 +317,8 @@ The raw output is in [eval/results/](eval/results/): `chunks-400.md`, `chunks-80
 - **Answers are slow on a CPU:** about 54 seconds at the median on the benchmark machine. Streaming shows the words as they come; a GPU or a smaller model helps.
 - **The benchmark is small.** 46 questions on one textbook, so differences of a few points between settings are within noise. It has only been run on an index of 229 chunks; the keyword index lives in memory and is rebuilt when the index changes, so very large libraries are untested.
 - **No reranker.** Hybrid search puts the right page in the top 3 for every benchmark question, but only first for 77%; a cross-encoder reranker could improve that.
+- **A passage cannot always be highlighted.** In a PDF with an unusual text order the page still opens, with the passage shown above it.
+- **Moving a file renames it.** Older chats keep their passages, but "Open page" no longer finds the file, and evaluation questions that name it need the new name.
 - **One user, one machine.** There is no login (see [Safety of the API](#safety-of-the-api)) and no accounts.
 
 ## Privacy
@@ -324,7 +334,8 @@ The API has no login: it is meant for one person on their own machine, so it lis
 
 - Other websites cannot use the API through your browser: a request with an unknown `Host`, or an `Origin` that is not local or listed in `VECTORNOTE_CORS_ORIGINS`, gets a 403.
 - Only `.pdf`, `.md` and `.txt` files are accepted (415 otherwise), up to `VECTORNOTE_MAX_UPLOAD_MB`; an oversized upload is refused from its declared size before it is written to disk.
-- File names are reduced to a plain name inside `data/` (no folders, no `..`, no hidden files, at most 200 bytes), so an upload cannot write anywhere else.
+- File names are reduced to a plain name inside `data/` (no folders, no `..`, no hidden files, at most 200 bytes), and course names to a plain folder name, so an upload cannot write anywhere else.
+- `GET /files` only serves supported, visible files inside `data/`, never through a link that leads outside, and other websites cannot embed them.
 - A file replaces an existing one only if it indexes successfully, and a failed upload leaves nothing behind.
 - Error messages name your file, never a path on the server.
 
@@ -397,7 +408,10 @@ CHANGELOG.md      what changed in each release
   - [x] Showcase: architecture diagrams, limitations, changelog, social card, release workflow that publishes the Docker images
   - [x] Screenshot of the web UI in the README (a video demo is not planned)
   - [x] Tag `v1.0.0` ([docs/RELEASE.md](docs/RELEASE.md))
+- [x] **1.1:** saved chats, formatted answers, model picker, search without the model
+- [x] **1.2:** file viewer with highlighted passages, courses
+- [ ] **2.0:** flashcards and quizzes
 
 ## License
 
-VectorNote's own code is [MIT](LICENSE). It reads PDFs with [PyMuPDF](https://pymupdf.readthedocs.io/), which is licensed under the GNU AGPL 3.0 or a commercial license from Artifex. The published API image includes PyMuPDF, so if you redistribute that image or offer a modified version over a network, check the AGPL's terms.
+VectorNote's own code is [MIT](LICENSE). It reads PDFs with [PyMuPDF](https://pymupdf.readthedocs.io/), which is licensed under the GNU AGPL 3.0 or a commercial license from Artifex. The published API image includes PyMuPDF, so if you redistribute that image or offer a modified version over a network, check the AGPL's terms. The web UI shows PDFs with [PDF.js](https://mozilla.github.io/pdf.js/) (Apache 2.0).

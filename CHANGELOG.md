@@ -2,6 +2,18 @@
 
 All notable changes to VectorNote. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.2.0] - 2026-12-28
+
+### Added
+
+- **File viewer:** "Open page" on a source opens the file next to the chat, on the cited page and with the passage highlighted (PDF, Markdown and text, `GET /files/{name}`).
+- **Courses:** a folder in `data/` is a course. The web UI groups documents by course, searches a single course, uploads into one and moves files between them (`POST /documents/move`, `course` in `/documents` and `/ingest`).
+- `--course` for `vectornote search`, `ask` and `chat`.
+
+### Changed
+
+- The sidebar shows documents in folders under their course instead of with their full path.
+
 ## [1.1.0] - 2026-12-27
 
 ### Added
@@ -72,6 +84,7 @@ First release: an offline, privacy-first RAG study assistant. Ask questions abou
 
 See [Limitations](https://github.com/itsya-ssine/VectorNote#limitations) in the README: scanned PDFs need OCR, which is not included; retrieval was measured on English text only; and the 3B model cites the expected page in about 79% of answers.
 
+[1.2.0]: https://github.com/itsya-ssine/VectorNote/releases/tag/v1.2.0
 [1.1.0]: https://github.com/itsya-ssine/VectorNote/releases/tag/v1.1.0
 [1.0.1]: https://github.com/itsya-ssine/VectorNote/releases/tag/v1.0.1
 [1.0.0]: https://github.com/itsya-ssine/VectorNote/releases/tag/v1.0.0
