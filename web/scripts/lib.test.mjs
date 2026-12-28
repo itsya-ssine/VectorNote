@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { splitAnswer } from "../src/lib/answer.ts";
 import { chatTitle, chatToMarkdown } from "../src/lib/export.ts";
 import { normalizeMath } from "../src/lib/math.ts";
+import { findPassage } from "../src/lib/passage.ts";
 
 test("LaTeX delimiters become $$", () => {
   assert.equal(normalizeMath(String.raw`so \(x^2\) holds`), "so $$x^2$$ holds");
@@ -53,4 +54,36 @@ test("a chat is exported with its sources, without failed replies", () => {
 test("titles are one short line", () => {
   assert.equal(chatTitle([]), "Conversation");
   assert.equal(chatTitle([{ id: "1", role: "user", content: "x".repeat(200) }]).length, 80);
+});
+
+const found = (items, passage) =>
+  findPassage(items, passage).map((r) => items[r.item].slice(r.start, r.end));
+
+test("a passage is found across the pieces of a page", () => {
+  const items = ["Header", "A mutex protects ", "a critical sec-", "tion. Next one."];
+  assert.deepEqual(found(items, "mutex protects a critical section."), [
+    "mutex protects",
+    "a critical sec",
+    "tion",
+  ]);
+});
+
+test("ligatures, accents, symbols and wide characters do not matter", () => {
+  assert.deepEqual(found(["the \ufb01le of\u00a0\u{1d465} e\u0301te\u0301"], "The file of x \u00e9t\u00e9"), [
+    "the \ufb01le of\u00a0\u{1d465} e\u0301te",
+  ]);
+  // Cut in the middle of a word, as the passages under an answer are.
+  assert.deepEqual(found(["address resolution"], "address reso"), ["address reso"]);
+});
+
+test("lines in another order are found one by one", () => {
+  const items = ["Second column text", "First column text", "Unrelated words"];
+  assert.deepEqual(found(items, "First column text\nSecond column text"), items.slice(0, 2));
+});
+
+test("a passage that is not on the page is not highlighted", () => {
+  assert.deepEqual(found(["Something else"], "A mutex protects a section"), []);
+  assert.deepEqual(found(["Common line here"], "Common line here\n" + "missing words ".repeat(5)), []);
+  assert.deepEqual(found(["abc"], "--- ..."), []);
+  assert.deepEqual(found([], "text"), []);
 });

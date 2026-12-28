@@ -11,9 +11,11 @@ interface Props {
   id: string;
   /** True for a moment after the person clicked the matching citation. */
   highlighted?: boolean;
+  /** Opens the file at this passage. Left out when there are no files, as in the demo. */
+  onOpen?: (source: Source, button: HTMLElement) => void;
 }
 
-export function SourceCard({ source, id, highlighted = false }: Props) {
+export function SourceCard({ source, id, highlighted = false, onOpen }: Props) {
   const [expanded, setExpanded] = useState(false);
   const long = source.snippet.length > LONG_SNIPPET;
 
@@ -34,16 +36,28 @@ export function SourceCard({ source, id, highlighted = false }: Props) {
         />
       </div>
       <p className={`source-snippet${expanded ? " expanded" : ""}`}>{source.snippet}</p>
-      {long && (
-        <button
-          type="button"
-          className="source-more"
-          aria-expanded={expanded}
-          onClick={() => setExpanded((v) => !v)}
-        >
-          {expanded ? "Show less" : "Show more"}
-        </button>
-      )}
+      <div className="source-links">
+        {long && (
+          <button
+            type="button"
+            className="source-more"
+            aria-expanded={expanded}
+            onClick={() => setExpanded((v) => !v)}
+          >
+            {expanded ? "Show less" : "Show more"}
+          </button>
+        )}
+        {onOpen && (
+          <button
+            type="button"
+            className="source-more"
+            aria-label={`Open ${source.source}, page ${source.page}`}
+            onClick={(e) => onOpen(source, e.currentTarget)}
+          >
+            Open page
+          </button>
+        )}
+      </div>
     </li>
   );
 }

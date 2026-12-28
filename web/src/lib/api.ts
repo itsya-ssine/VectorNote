@@ -272,6 +272,23 @@ export async function listDocuments(): Promise<DocumentInfo[]> {
   return (await res.json()) as DocumentInfo[];
 }
 
+/** The original file of a document. Rejects when it was moved or deleted. */
+export async function fetchFile(name: string, signal?: AbortSignal): Promise<Response> {
+  if (DEMO_MODE) throw new Error("The demo has no files.");
+  // Segment by segment, so that the slashes of a folder stay slashes on the way through nginx.
+  const path = name.split("/").map(encodeURIComponent).join("/");
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}/files/${path}`, { signal });
+  } catch (err) {
+    if (isAbort(err)) throw err;
+    throw new Error("Could not reach the backend.");
+  }
+  if (res.status === 404) throw new Error("This file is no longer in the data folder.");
+  if (!res.ok) throw await failure(res);
+  return res;
+}
+
 /** Index the files that were copied into the data folder by hand. */
 export async function indexDocuments(): Promise<IndexedFile[]> {
   if (DEMO_MODE) return [];
