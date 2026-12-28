@@ -68,6 +68,7 @@ class AskResponse(BaseModel):
 
 class DocumentInfo(BaseModel):
     name: str
+    course: str | None  # the first folder of the name; None: not in a course
     size_bytes: int | None  # None: indexed, but the file is not in the data directory
     chunks: int  # 0: not indexed yet, so not searchable
 
@@ -83,6 +84,15 @@ class IndexedFile(BaseModel):
     status: str
     chunks_added: int
     error: str | None = None
+
+
+class MoveRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=2000)
+    course: str | None = Field(max_length=200)  # None: out of any course
+
+
+class MoveResponse(BaseModel):
+    filename: str  # the new name
 
 
 class DeleteResponse(BaseModel):

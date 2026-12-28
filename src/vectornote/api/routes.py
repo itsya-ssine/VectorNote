@@ -7,7 +7,7 @@ from collections.abc import AsyncIterator
 from functools import partial
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Path, UploadFile
+from fastapi import APIRouter, Depends, Form, HTTPException, Path, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
@@ -22,6 +22,8 @@ from vectornote.api.schemas import (
     IndexedFile,
     IngestResponse,
     ModelsResponse,
+    MoveRequest,
+    MoveResponse,
     SaveChatRequest,
     SearchHit,
     SearchRequest,
@@ -52,7 +54,7 @@ def health() -> HealthResponse:
 def list_documents(service: ServiceDep) -> list[DocumentInfo]:
     """List the files in the data directory (and its folders) and everything indexed."""
     return [
-        DocumentInfo(name=d.name, size_bytes=d.size_bytes, chunks=d.chunks)
+        DocumentInfo(name=d.name, course=d.course, size_bytes=d.size_bytes, chunks=d.chunks)
         for d in service.documents()
     ]
 
@@ -68,6 +70,20 @@ def index_documents(service: ServiceDep, settings: SettingsDep) -> list[IndexedF
         )
         for r in service.ingest_directory(settings.data_dir)
     ]
+
+
+@router.post("/documents/move", response_model=MoveResponse)
+def move_document(body: MoveRequest, service: ServiceDep) -> MoveResponse:
+    """Move a file to another course and index it under its new name."""
+    try:
+        return MoveResponse(filename=service.move_document(body.name, body.course))
+    except (ValueError, DocumentLoadError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=f"No file named '{body.name}'") from exc
+    except FileExistsError as exc:
+        detail = f"There is already a document named '{exc}'"
+        raise HTTPException(status_code=409, detail=detail) from exc
 
 
 @router.delete("/documents/{name:path}", response_model=DeleteResponse)
@@ -105,8 +121,13 @@ def get_file(name: str, service: ServiceDep) -> FileResponse:
 
 
 @router.post("/ingest", response_model=IngestResponse)
-def ingest(file: UploadFile, service: ServiceDep, settings: SettingsDep) -> IngestResponse:
-    """Upload a PDF, Markdown or text file and index it.
+def ingest(
+    file: UploadFile,
+    service: ServiceDep,
+    settings: SettingsDep,
+    course: Annotated[str | None, Form(max_length=200)] = None,
+) -> IngestResponse:
+    """Upload a PDF, Markdown or text file and index it, in a course if one is given.
 
     Files over `VECTORNOTE_MAX_UPLOAD_MB` are refused with 413 (usually already by
     `UploadSizeLimit`, from the Content-Length; this catches uploads that do not declare one).
@@ -115,10 +136,10 @@ def ingest(file: UploadFile, service: ServiceDep, settings: SettingsDep) -> Inge
     if len(content) > settings.max_upload_bytes:
         raise HTTPException(status_code=413, detail=too_large_detail(settings.max_upload_mb))
     try:
-        result = service.ingest_upload(file.filename or "upload", content)
+        result = service.ingest_upload(file.filename or "upload", content, course)
     except UnsupportedFileTypeError as exc:
         raise HTTPException(status_code=415, detail=str(exc)) from exc
-    except DocumentLoadError as exc:
+    except (ValueError, DocumentLoadError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return IngestResponse(
         filename=result.source, status=result.status, chunks_added=result.chunks_added

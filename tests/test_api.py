@@ -34,7 +34,7 @@ def test_documents_lists_data_dir(client: TestClient, tmp_path: Path) -> None:
     (tmp_path / "data" / ".gitkeep").write_text("")
     r = client.get("/documents")
     assert r.status_code == 200
-    assert r.json() == [{"name": "notes.md", "size_bytes": 5, "chunks": 0}]
+    assert r.json() == [{"name": "notes.md", "course": None, "size_bytes": 5, "chunks": 0}]
 
 
 def test_ask_validates_input(client: TestClient) -> None:

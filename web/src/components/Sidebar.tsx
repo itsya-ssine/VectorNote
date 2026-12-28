@@ -1,29 +1,24 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
-import { DEMO_MODE, deleteDocument, indexDocuments, listDocuments, uploadDocument } from "../lib/api";
+import {
+  DEMO_MODE,
+  deleteDocument,
+  indexDocuments,
+  listDocuments,
+  moveDocument,
+  uploadDocument,
+} from "../lib/api";
+import { groupByCourse, listCourses } from "../lib/courses";
 import { newId } from "../lib/id";
 import type { DocumentInfo, UploadItem } from "../lib/types";
-import { CloseIcon, LockIcon, LogoMark, TrashIcon, UploadIcon } from "./icons";
-
-function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-}
+import { CourseField } from "./CourseField";
+import { CourseHeader } from "./CourseHeader";
+import { DocumentRow } from "./DocumentRow";
+import { CloseIcon, LockIcon, LogoMark, UploadIcon } from "./icons";
 
 function resultMessage(status: string, chunks: number): string {
   if (status === "unchanged") return "Already indexed, nothing changed.";
   const verb = status === "updated" ? "Updated" : "Indexed";
   return `${verb}: ${chunks} passage${chunks === 1 ? "" : "s"}.`;
-}
-
-function describeDocument(doc: DocumentInfo): string {
-  const size = doc.size_bytes === null ? "File not in the data folder" : formatSize(doc.size_bytes);
-  return doc.chunks === 0 ? `${size} · Not indexed` : size;
-}
-
-function extensionOf(name: string): string {
-  const dot = name.lastIndexOf(".");
-  return dot === -1 ? "FILE" : name.slice(dot + 1, dot + 5).toUpperCase();
 }
 
 interface Props {
@@ -33,8 +28,10 @@ interface Props {
   /** Names of the files that are left out of searches. */
   excluded: string[];
   onExcludedChange: (names: string[]) => void;
-  /** Called with the names of the searchable documents whenever the list changes. */
-  onDocumentsChange: (names: string[]) => void;
+  /** The course that is searched, or null for all of them. */
+  course: string | null;
+  /** Called with the searchable documents whenever the list changes. */
+  onDocumentsChange: (docs: DocumentInfo[]) => void;
   /** Shown above the documents (the saved chats). */
   children?: ReactNode;
 }
@@ -44,6 +41,7 @@ export function Sidebar({
   onClose,
   excluded,
   onExcludedChange,
+  course,
   onDocumentsChange,
   children,
 }: Props) {
@@ -51,7 +49,12 @@ export function Sidebar({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [uploads, setUploads] = useState<UploadItem[]>([]);
-  const [deleting, setDeleting] = useState<string | null>(null);
+  /** The document that is being moved or removed. */
+  const [changing, setChanging] = useState<string | null>(null);
+  const [closed, setClosed] = useState<(string | null)[]>([]);
+  // Uploads go into the course that is searched, unless another one was picked.
+  const [target, setTarget] = useState<string | null | undefined>(undefined);
+  const uploadCourse = target === undefined ? course : target;
   const [uploading, setUploading] = useState(false);
   const [indexing, setIndexing] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -64,7 +67,7 @@ export function Sidebar({
       const list = await listDocuments();
       setDocs(list);
       setLoadError(null);
-      onDocumentsChange(list.filter((d) => d.chunks > 0).map((d) => d.name));
+      onDocumentsChange(list.filter((d) => d.chunks > 0));
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : "Could not load the documents.");
     } finally {
@@ -101,7 +104,7 @@ export function Sidebar({
     for (const [index, file] of batch.entries()) {
       const id = items[index].id;
       try {
-        const result = await uploadDocument(file, (loaded, total) => {
+        const result = await uploadDocument(file, uploadCourse, (loaded, total) => {
           const percent = Math.round((loaded / total) * 100);
           updateUpload(id, percent >= 100 ? { percent, phase: "indexing" } : { percent });
         });
@@ -110,6 +113,10 @@ export function Sidebar({
           percent: 100,
           message: resultMessage(result.status, result.chunks_added),
         });
+        // The API may have adapted the name of a new course.
+        if (uploadCourse !== null && !courses.includes(uploadCourse)) {
+          setTarget(result.filename.split("/")[0]);
+        }
       } catch (err) {
         updateUpload(id, {
           phase: "error",
@@ -143,7 +150,7 @@ export function Sidebar({
 
   async function onDelete(name: string) {
     if (!window.confirm(`Remove "${name}" and its indexed passages?`)) return;
-    setDeleting(name);
+    setChanging(name);
     setNotice(null);
     try {
       await deleteDocument(name);
@@ -152,7 +159,23 @@ export function Sidebar({
     } catch (err) {
       setNotice(err instanceof Error ? err.message : "Could not remove the document.");
     } finally {
-      setDeleting(null);
+      setChanging(null);
+    }
+  }
+
+  async function onMove(name: string, to: string | null): Promise<boolean> {
+    setChanging(name);
+    setNotice(null);
+    try {
+      const moved = await moveDocument(name, to);
+      onExcludedChange(excluded.map((n) => (n === name ? moved : n)));
+      await refresh();
+      return true;
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : "Could not move the document.");
+      return false;
+    } finally {
+      setChanging(null);
     }
   }
 
@@ -167,6 +190,28 @@ export function Sidebar({
       excluded.includes(name) ? excluded.filter((n) => n !== name) : [...excluded, name],
     );
   }
+
+  /** Ticks or unticks all documents of a course. */
+  function pickAll(names: string[], picked: boolean) {
+    const others = excluded.filter((n) => !names.includes(n));
+    onExcludedChange(picked ? others : [...others, ...names]);
+  }
+
+  const courses = listCourses(docs);
+  const groups = groupByCourse(docs);
+  const rows = (list: DocumentInfo[]) =>
+    list.map((d) => (
+      <DocumentRow
+        key={d.name}
+        doc={d}
+        courses={courses}
+        picked={!excluded.includes(d.name)}
+        busy={changing === d.name}
+        onToggle={() => toggle(d.name)}
+        onDelete={() => void onDelete(d.name)}
+        onMove={(to) => onMove(d.name, to)}
+      />
+    ));
 
   const waiting = docs.filter((d) => d.chunks === 0).length;
 
@@ -214,6 +259,17 @@ export function Sidebar({
           hidden
           onChange={(e) => void onFiles(e.target.files)}
         />
+        <div className="upload-course">
+          <span>Add to</span>
+          <CourseField
+            key={courses.join("/")} // a new course is in the list from now on
+            label="Course for uploads"
+            courses={courses}
+            value={uploadCourse}
+            onChange={setTarget}
+            disabled={uploading}
+          />
+        </div>
       </div>
 
       <div className="sidebar-body">
@@ -280,35 +336,28 @@ export function Sidebar({
           {!loading && docs.length === 0 && !loadError && (
             <li className="empty">No documents yet.</li>
           )}
-          {docs.map((d) => {
-            const pending = d.chunks === 0;
-            const off = pending || excluded.includes(d.name);
-            return (
-              <li key={d.name} className={`doc${off ? " off" : ""}`}>
-                <label className="doc-pick" title="Include in searches">
-                  <input type="checkbox" checked={!off} disabled={pending} onChange={() => toggle(d.name)} />
-                  <span className="file-badge" aria-hidden="true">
-                    {extensionOf(d.name)}
-                  </span>
-                  <span className="doc-meta">
-                    <span className="doc-name" title={d.name}>
-                      {d.name}
-                    </span>
-                    <span className="doc-size">{describeDocument(d)}</span>
-                  </span>
-                </label>
-                <button
-                  className="doc-delete"
-                  aria-label={`Remove ${d.name}`}
-                  title="Remove"
-                  disabled={deleting === d.name}
-                  onClick={() => void onDelete(d.name)}
-                >
-                  <TrashIcon size={16} />
-                </button>
-              </li>
-            );
-          })}
+          {courses.length === 0
+            ? rows(docs)
+            : groups.map((g) => {
+                const open = !closed.includes(g.course);
+                return (
+                  <li
+                    key={g.course ?? ""}
+                    className={`course${course !== null && g.course !== course ? " unused" : ""}`}
+                  >
+                    <CourseHeader
+                      group={g}
+                      excluded={excluded}
+                      open={open}
+                      onOpenChange={(show) =>
+                        setClosed(show ? closed.filter((c) => c !== g.course) : [...closed, g.course])
+                      }
+                      onPick={(picked) => pickAll(g.docs.map((d) => d.name), picked)}
+                    />
+                    {open && <ul className="docs">{rows(g.docs)}</ul>}
+                  </li>
+                );
+              })}
         </ul>
         {docs.length > 1 && <p className="hint">Untick a document to leave it out of the search.</p>}
       </div>

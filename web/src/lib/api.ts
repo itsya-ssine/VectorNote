@@ -303,18 +303,20 @@ export async function indexDocuments(): Promise<IndexedFile[]> {
 }
 
 /**
- * Upload one file and index it. `onProgress` reports the upload (bytes sent, bytes total);
+ * Upload one file (into a course, or null for none) and index it. `onProgress` reports the upload (bytes sent, bytes total);
  * once it reaches 100% the server is still reading and embedding the file, which is the
  * slow part for a large PDF.
  */
 export function uploadDocument(
   file: File,
+  course: string | null,
   onProgress: (loaded: number, total: number) => void,
 ): Promise<IngestResult> {
-  if (DEMO_MODE) return demoUpload(file, onProgress);
+  if (DEMO_MODE) return demoUpload(file, course, onProgress);
   return new Promise((resolve, reject) => {
     const form = new FormData();
     form.append("file", file);
+    if (course !== null) form.append("course", course);
     const xhr = new XMLHttpRequest();
     xhr.open("POST", `${API_URL}/ingest`);
     xhr.upload.onprogress = (e) => {
@@ -335,8 +337,16 @@ export function uploadDocument(
   });
 }
 
+/** What the API does with the name of a course, as far as the demo needs it. */
+function demoDocument(name: string, course: string | null): Pick<DocumentInfo, "name" | "course"> {
+  const base = name.slice(name.lastIndexOf("/") + 1);
+  const folder = course?.replaceAll("/", "_").trim() || null;
+  return { name: folder === null ? base : `${folder}/${base}`, course: folder };
+}
+
 async function demoUpload(
   file: File,
+  course: string | null,
   onProgress: (loaded: number, total: number) => void,
 ): Promise<IngestResult> {
   const total = Math.max(file.size, 1);
@@ -345,11 +355,28 @@ async function demoUpload(
     onProgress((total * step) / 5, total);
   }
   await sleep(500);
-  demoDocuments = [
-    ...demoDocuments.filter((d) => d.name !== file.name),
-    { name: file.name, size_bytes: file.size, chunks: 1 },
-  ].sort((a, b) => a.name.localeCompare(b.name));
-  return { filename: file.name, status: "added", chunks_added: 1 };
+  const added = { ...demoDocument(file.name, course), size_bytes: file.size, chunks: 1 };
+  demoDocuments = [...demoDocuments.filter((d) => d.name !== added.name), added].sort((a, b) =>
+    a.name.localeCompare(b.name),
+  );
+  return { filename: added.name, status: "added", chunks_added: 1 };
+}
+
+/** Move a file to another course (null for none). Returns its new name. */
+export async function moveDocument(name: string, course: string | null): Promise<string> {
+  if (DEMO_MODE) {
+    const moved = demoDocument(name, course);
+    if (moved.name !== name && demoDocuments.some((d) => d.name === moved.name)) {
+      throw new Error(`There is already a document named '${moved.name}'`);
+    }
+    demoDocuments = demoDocuments.map((d) => (d.name === name ? { ...d, ...moved } : d));
+    return moved.name;
+  }
+  const result = await request<{ filename: string }>(
+    "/documents/move",
+    jsonBody("POST", { name, course }),
+  );
+  return result.filename;
 }
 
 export async function deleteDocument(name: string): Promise<void> {
